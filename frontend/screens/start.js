@@ -1,7 +1,7 @@
 /* Start: Saathi's face and one big round button. One tap unlocks speech + microphone in every browser. */
 App.register('start', {
   async render(root) {
-    const avatar = document.querySelector('#dock .avatar').outerHTML;
+    const avatar = App.avatar();
     root.innerHTML = `
       <section class="start">
         ${avatar}

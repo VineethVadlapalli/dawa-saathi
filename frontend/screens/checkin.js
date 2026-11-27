@@ -12,7 +12,8 @@ App.register('checkin', {
           <button class="btn time-btn" data-slot="${s}"><span class="ico">${App.slotIcon(s)}</span>
           <span>${esc(S.slot_labels[s])}</span></button>`).join('')}
       </div>
-      <div id="flow"></div>`;
+      <div id="flow"></div>
+      <p style="text-align:center;margin-top:22px"><a class="linkish" href="#phone">📟 ${esc(t('basic_phone'))}</a></p>`;
     const flow = root.querySelector('#flow');
     root.querySelectorAll('[data-slot]').forEach(b => b.addEventListener('click', () => {
       root.querySelectorAll('[data-slot]').forEach(x => x.classList.toggle('selected', x === b));

@@ -79,6 +79,11 @@ const App = (() => {
   const ting = () => tone([1320, 1760], 0.35, 0.05, 'triangle');
 
   // ------------------------------------------------------------ visuals shared by screens
+  let avatarN = 0;
+  function avatar() {   // a copy of Saathi's face with a unique clip-path id
+    avatarN++;
+    return $('#dock .avatar').outerHTML.replaceAll('faceClip', 'faceClip' + avatarN);
+  }
   function pill(p) {
     const [a, b] = p.colors;
     const bg = b ? `linear-gradient(90deg, ${a} 50%, ${b} 50%)` : a;
@@ -221,10 +226,12 @@ const App = (() => {
     Voice.stop();
     setCaption(''); setHeard('');
     const chrome = !NO_NAV.has(name);
-    $('#topbar').hidden = name === 'start';
-    $('#dock').hidden = name === 'start';
-    $('#tabs').hidden = !chrome || screens[name].hideNav;
-    $('#banner').hidden = name === 'start' || !$('#banner').textContent;
+    const def = screens[name];
+    $('#topbar').hidden = name === 'start' || def.fullscreen;
+    $('#dock').hidden = name === 'start' || def.fullscreen || def.hideDock;
+    $('#tabs').hidden = !chrome || def.hideNav || def.fullscreen;
+    $('#banner').hidden = name === 'start' || def.fullscreen || !$('#banner').textContent;
+    document.body.dataset.screen = name;
     document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.screen === name));
     const root = $('#root');
     root.innerHTML = '<div class="loading"><span class="spinner"></span></div>';
@@ -271,7 +278,7 @@ const App = (() => {
 
   return {
     state, screens, api, t, phrase, esc, toast, speak, understand, converse, listenAndUnderstand,
-    setLang, langCode, go, render, boot, pill, slotIcon, foodTag, btn, setCaption, setHeard, alive, chime, ting,
+    setLang, langCode, go, render, boot, pill, avatar, slotIcon, foodTag, btn, setCaption, setHeard, alive, chime, ting,
     register(name, def) { screens[name] = def; },
   };
 })();
