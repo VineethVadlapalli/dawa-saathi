@@ -131,6 +131,10 @@ def understand(body: UnderstandIn):
     lang = i18n.norm_lang(body.lang)
     expect = body.context.get("expect", "question")
     candidates = body.context.get("candidates") or None
+    if expect == "language":
+        picked = intents.detect_language(body.text)
+        return {"intent": "choose_language" if picked else ("empty" if not body.text.strip() else "unclear"),
+                "value": picked, "confidence": 0.9 if picked else 0.0, "source": "keywords", "text": body.text}
     result = intents.keyword_understand(body.text, expect, candidates)
     if result["intent"] not in ("unclear", "empty") and result["confidence"] < intents.MIN_CONFIDENCE:
         result["intent"] = "unclear"
