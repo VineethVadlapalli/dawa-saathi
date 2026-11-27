@@ -41,7 +41,7 @@ Open **http://localhost:8080**, preferably in Chrome, and allow the microphone.
 
 - The app **starts with no keys at all**. Without a key it shows *"Sarvam key not set: using browser voice (limited languages)"* and keeps working.
 - Data, the SQLite dose log, survives restarts in a Docker volume. There is no external database and no paid service is needed to start.
-- Tests: `docker compose run --rm app python -m pytest -q backend/tests` (51 tests).
+- Tests: `docker compose run --rm app python -m pytest -q backend/tests` (56 tests).
 
 **Live demo: https://dawa-saathi.onrender.com** (Render free tier, Singapore. If it has been idle, the first load takes about a minute to wake up.)
 
@@ -63,6 +63,17 @@ Open **http://localhost:8080**, preferably in Chrome, and allow the microphone.
 4. **Ask**: tap the mic and speak: *"Raat ko kaunsi goli?"*, *"Capsule before food?"*, *"తెల్ల మాత్ర దేనికి?"* It shows *"You said…"* and answers in her language. If two medicines could match, it asks *"the small white round one or the large white oval one?"* and **never guesses**.
 5. **My week**: 7 dots (green = all taken, orange = some missed) and a spoken summary.
 6. **Family**: after the same dose is missed twice in a row, or 3 doses in 2 days, the caregiver panel shows *"Amma missed the small white round BP tablet twice in a row (8 PM)"*. The panel also has a **basic-phone call** demo: the same check-in as an incoming voice call with *"Press 1 for yes, 2 for no"*.
+
+### Where the prescription comes from: pharmacist voice entry
+
+Family panel → **🧑‍⚕️ Pharmacist** (or `/#pharmacist`). The pharmacist says one line, e.g. *"Thyronorm 50 mcg, one in the morning before food, for thyroid"* (English or mixed with Telugu/Hindi):
+
+1. Sarvam STT transcribes it. **Sarvam chat only fills a form**: name, strength, times, food, duration, purpose.
+2. **Nothing is guessed.** Fields that weren't said stay empty and are highlighted, and *Confirm* stays disabled until the pharmacist chooses them. Fields filled from voice are tagged *"from voice"* so they get checked.
+3. The pharmacist taps the pill's **colour, shape and size**. The patient-language descriptions (*"చిన్న గులాబీ రంగు గుండ్రని థైరాయిడ్ మాత్ర"*) are built from reviewed word lists (`backend/pharmacy.py`), not written by the model.
+4. A **preview** shows and speaks exactly what the patient will hear. **Confirm** updates the patient's cards, reminders, voice answers and family panel immediately.
+
+Without a key, the screen shows *"Sarvam key not set"* and the same form is filled by hand.
 
 ## Architecture
 
@@ -125,15 +136,15 @@ The Sarvam key lives **only on the server**. The browser never sees it.
 ## Repo map
 
 ```
-backend/   main.py (API) · sarvam_client.py · intents.py · schedule.py · store.py · i18n.py · limits.py · tests/
-frontend/  index.html · styles.css · app.js · voice.js · screens/ (start, language, meds, checkin, ask, week, family, phone)
+backend/   main.py (API) · sarvam_client.py · intents.py · schedule.py · store.py · i18n.py · pharmacy.py · limits.py · tests/
+frontend/  index.html · styles.css · app.js · voice.js · screens/ (start, language, meds, checkin, ask, week, family, phone, pharmacist)
 backend/data/prescription.json   sample pharmacist-confirmed prescription
 docs/      ux_research.md · screenshots/
 ```
 
 ## Known limitations
 
-- **Sample prescription only.** Digitising a real prescription by pharmacist voice entry is the planned next step (stretch goal).
+- The **pharmacist screen** has no login. In a real deployment it would be a separate pharmacist app with authentication and per-patient records. The demo has one patient, and *Reset demo data* restores the sample prescription.
 - Telugu, Hindi and Kannada phrases were written by the team. **A native speaker should review them** (marked in code).
 - Reminders are simulated with *"Pretend the time is 8 AM / 2 PM / 8 PM"*. There are no real push notifications or phone calls yet. The basic-phone mode is a browser simulation of an IVR call.
 - Family alerts appear in the panel. SMS/WhatsApp delivery is not wired up.

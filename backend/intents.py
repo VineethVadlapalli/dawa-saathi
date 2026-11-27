@@ -180,9 +180,33 @@ def detect_slot(text: str) -> str | None:
     return max(hits)[1] if hits else None
 
 
+CAPSULE_WORDS = ["capsule", "క్యాప్సూల్", "కాప్సూల్", "कैप्सूल", "ಕ್ಯಾಪ್ಸೂಲ್"]
+
+
+def med_words() -> dict[str, list[str]]:
+    """Words that point at each medicine in the CURRENT prescription (sample or pharmacist-entered):
+    hand-tuned lists for the sample + name, purpose, colour, shape and size words for every medicine."""
+    from . import pharmacy, schedule
+    out = {}
+    for m in schedule.medicines():
+        ws = list(MED_WORDS.get(m["id"], []))
+        name = m["name"].lower()
+        ws += [name] + ([name[:5]] if len(name) > 6 else [])
+        ws += pharmacy.PURPOSES.get(m.get("purpose_key"), {}).get("words", [])
+        ws += pharmacy.COLOURS.get(m.get("colour"), {}).get("words", [])
+        if m.get("form") == "capsule":
+            ws += CAPSULE_WORDS
+        else:
+            ws += pharmacy.SHAPES.get(m.get("shape"), {}).get("words", [])
+            ws += pharmacy.SIZES.get(m.get("size"), {}).get("words", [])
+        out[m["id"]] = sorted(set(ws))
+    return out
+
+
 def detect_medicines(text: str, candidates: list[str] | None = None) -> list[str]:
-    """Medicine ids mentioned. Generic 'white tablet' -> both white tablets (caller must clarify)."""
-    scores = {mid: len(find_spans(text, ws)) for mid, ws in MED_WORDS.items()}
+    """Medicine ids mentioned. Generic 'white tablet' -> every matching tablet (caller must clarify)."""
+    words = med_words()
+    scores = {mid: len(find_spans(text, ws)) for mid, ws in words.items()}
     if candidates:
         for i, words in enumerate(ORDINALS):
             if i < len(candidates) and has(text, words):
@@ -191,9 +215,10 @@ def detect_medicines(text: str, candidates: list[str] | None = None) -> list[str
     best = max(scores.values(), default=0)
     if best > 0:
         return [k for k, v in scores.items() if v == best]
-    if has(text, WHITE_TABLET):
-        white = ["amlodipine", "metformin"]
-        return [m for m in white if not candidates or m in candidates]
+    if has(text, WHITE_TABLET):  # "the tablet" with nothing specific: every tablet is a candidate
+        from . import schedule
+        tablets = [m["id"] for m in schedule.medicines() if m.get("form") != "capsule"]
+        return [m for m in tablets if not candidates or m in candidates]
     return []
 
 
@@ -295,18 +320,16 @@ intent must be one of:
 - unclear: you cannot tell
 
 The prescription has exactly these medicines:
-- amlodipine: small white round tablet, for BP / blood pressure, at night
-- metformin: large white oval tablet, for sugar / diabetes, morning and night
-- amoxicillin: red-and-yellow capsule, for infection, morning, afternoon and night
-medicine_id: one of those ids ONLY if the patient clearly refers to exactly one; if it could be either white
-tablet, use null. slot: "08:00" morning, "14:00" afternoon, "20:00" night/dinner, else null.
+{medicines}
+medicine_id: one of those ids ONLY if the patient clearly refers to exactly one; if it could be more than one
+(e.g. "the white tablet"), use null. slot: "08:00" morning, "14:00" afternoon, "20:00" night/dinner, else null.
 confidence: 0 to 1."""
 
 LLM_SCHEMA = {
     "type": "object",
     "properties": {
         "intent": {"type": "string", "enum": INTENTS + ["unclear"]},
-        "medicine_id": {"type": ["string", "null"], "enum": ["amlodipine", "metformin", "amoxicillin", None]},
+        "medicine_id": {"type": ["string", "null"]},
         "slot": {"type": ["string", "null"], "enum": ["08:00", "14:00", "20:00", None]},
         "confidence": {"type": "number"},
     },
@@ -317,8 +340,14 @@ LLM_SCHEMA = {
 
 def llm_understand(text: str, expect: str, candidates: list[str] | None = None) -> dict:
     from . import sarvam_client
+    from . import schedule
+    meds = "\n".join(f"- {m['id']}: {m['look']['en']} ({m['name']}), for {m['purpose']['en']}, at {', '.join(m['times'])}"
+                     for m in schedule.medicines())
     user = json.dumps({"expect": expect, "candidates": candidates or [], "patient_said": text}, ensure_ascii=False)
-    return sarvam_client.chat_json(LLM_SYSTEM, user, LLM_SCHEMA)
+    out = sarvam_client.chat_json(LLM_SYSTEM.replace("{medicines}", meds), user, LLM_SCHEMA)
+    if out.get("medicine_id") not in {m["id"] for m in schedule.medicines()}:
+        out["medicine_id"] = None
+    return out
 
 
 def merge_llm(kw: dict, llm: dict) -> dict:

@@ -60,6 +60,8 @@ class Store:
         first = self.get_setting("first_run")
         if first is None or (today() - date.fromisoformat(first)).days > STALE_DEMO_DAYS:
             self.reset()
+        saved = self.get_setting("prescription")
+        schedule.set_medicines(json.loads(saved) if saved else None)
 
     @contextmanager
     def conn(self):
@@ -89,6 +91,7 @@ class Store:
     def reset(self, start: date | None = None) -> None:
         """Wipe everything and reseed the sample week relative to `start` (default today)."""
         start = start or today()
+        schedule.set_medicines(None)  # back to the sample prescription
         with self.conn() as c:
             c.execute("DELETE FROM dose_log")
             c.execute("DELETE FROM alerts")
@@ -102,6 +105,11 @@ class Store:
                 rows.append((day.isoformat(), slot, mid, status, f"{day.isoformat()}T{slot}:00+05:30"))
         with self.conn() as c:
             c.executemany("INSERT INTO dose_log VALUES (?, ?, ?, ?, ?)", rows)
+
+    # ---- prescription (pharmacist-confirmed)
+    def save_medicines(self, meds: list[dict]) -> None:
+        self.set_setting("prescription", json.dumps(meds, ensure_ascii=False))
+        schedule.set_medicines(meds)
 
     # ---- dose log
     def log_doses(self, day: date, slot: str, medicine_ids: list[str], status: str) -> list[dict]:

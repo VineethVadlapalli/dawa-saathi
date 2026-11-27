@@ -14,10 +14,24 @@ DATA_FILE = Path(__file__).parent / "data" / "prescription.json"
 SLOT_WINDOW_MIN = 120  # a time within 2h of a dose slot counts as that slot
 
 
+_current: dict | None = None  # pharmacist-confirmed prescription (None = sample data)
+
+
 @lru_cache(maxsize=1)
-def load() -> dict:
+def sample() -> dict:
     with open(DATA_FILE, encoding="utf-8") as f:
         return json.load(f)
+
+
+def load() -> dict:
+    return _current or sample()
+
+
+def set_medicines(meds: list[dict] | None) -> None:
+    """Replace the active medicine list (pharmacist confirm), or None to go back to the sample."""
+    global _current
+    _current = None if meds is None else {**sample(), "medicines": meds,
+                                          "confirmed_by": "Pharmacist (confirmed in app)"}
 
 
 def medicines() -> list[dict]:

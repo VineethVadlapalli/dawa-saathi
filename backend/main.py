@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import i18n, intents, limits, sarvam_client as sarvam, schedule
+from . import i18n, intents, limits, pharmacy, sarvam_client as sarvam, schedule
 from .store import Store, today
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -85,6 +85,15 @@ class DoseLogIn(BaseModel):
     medicine_ids: list[str]
     status: Literal["taken", "missed"]
     time: str  # "20:00"
+
+
+class ParseIn(BaseModel):
+    text: str = Field(min_length=1, max_length=300)
+
+
+class DraftIn(BaseModel):
+    draft: dict
+    lang: str = "te"
 
 
 class TtsIn(BaseModel):
@@ -264,6 +273,74 @@ def family(lang: str = "en"):
 def demo_reset():
     store.reset()
     return {"ok": True, "first_run": store.first_run.isoformat()}
+
+
+# ---------------------------------------------------------------- pharmacist (voice entry -> review -> confirm)
+
+@app.get("/api/pharmacist/options")
+def pharmacist_options():
+    return {**pharmacy.options(), "sarvam_enabled": sarvam_status() == "ok"}
+
+
+@app.get("/api/pharmacist/medicines")
+def pharmacist_medicines():
+    meds = schedule.medicines()
+    return {"medicines": [{**m, "time_labels": [i18n.time_phrase(t, "en", "is") for t in m["times"]]} for m in meds],
+            "is_sample": schedule._current is None}
+
+
+@app.post("/api/pharmacist/parse")
+def pharmacist_parse(body: ParseIn, request: Request):
+    """Spoken/typed line -> draft. The model only fills fields; the pharmacist reviews everything."""
+    if not sarvam_enabled():
+        return key_not_set()
+    if (r := limited(request)):
+        return r
+    if not limits.take_daily():
+        return daily_cap_reached()
+    try:
+        draft = pharmacy.parse_line(body.text)
+    except sarvam.SarvamError as e:
+        return sarvam_error(e)
+    return {"draft": draft, "missing": pharmacy.missing(draft), "source": "sarvam"}
+
+
+def _complete_draft(raw: dict) -> tuple[dict | None, JSONResponse | None]:
+    draft = pharmacy.normalise(raw)
+    if (miss := pharmacy.missing(draft)):
+        return None, JSONResponse({"error": "incomplete", "missing": miss}, status_code=422)
+    return draft, None
+
+
+@app.post("/api/pharmacist/preview")
+def pharmacist_preview(body: DraftIn):
+    """Exactly what the patient will see and hear, before anything is saved."""
+    draft, err = _complete_draft(body.draft)
+    if err:
+        return err
+    day = today()
+    med = pharmacy.build_medicine(draft, (day - store.first_run).days)
+    return schedule.med_view(med, i18n.norm_lang(body.lang), day, store.first_run)
+
+
+@app.post("/api/pharmacist/confirm")
+def pharmacist_confirm(body: DraftIn):
+    draft, err = _complete_draft(body.draft)
+    if err:
+        return err
+    med = pharmacy.build_medicine(draft, (today() - store.first_run).days)
+    meds = [m for m in schedule.medicines() if m["id"] != med["id"]] + [med]  # same name replaces
+    store.save_medicines(meds)
+    return {"ok": True, "medicine": med, "count": len(meds)}
+
+
+@app.delete("/api/pharmacist/medicine/{med_id}")
+def pharmacist_remove(med_id: str):
+    meds = [m for m in schedule.medicines() if m["id"] != med_id]
+    if len(meds) == len(schedule.medicines()):
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    store.save_medicines(meds)
+    return {"ok": True, "count": len(meds)}
 
 
 # ---------------------------------------------------------------- voice (Sarvam)

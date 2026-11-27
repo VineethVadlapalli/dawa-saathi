@@ -61,9 +61,12 @@ App.register('family', {
       <div style="height:14px"></div>
       ${App.btn({ label: t('basic_phone'), icon: '📟', cls: 'teal', attrs: 'id="phone"' })}
       <p class="note">${esc(t('basic_phone_note'))}</p>
+      <div style="height:6px"></div>
+      ${App.btn({ label: 'Pharmacist: add by voice', icon: '🧑‍⚕️', cls: 'ghost', attrs: 'id="pharm"' })}
       <p style="text-align:center"><button class="linkish" id="reset">↺ ${esc(t('reset_demo'))}</button></p>`;
     root.querySelector('#back').addEventListener('click', () => (history.length > 1 ? history.back() : App.go('meds')));
     root.querySelector('#phone').addEventListener('click', () => App.go('phone'));
+    root.querySelector('#pharm').addEventListener('click', () => App.go('pharmacist'));
     root.querySelector('#reset').addEventListener('click', async () => {
       await App.api('/api/demo/reset', { method: 'POST' });
       App.toast('↺ ' + t('reset_demo'));

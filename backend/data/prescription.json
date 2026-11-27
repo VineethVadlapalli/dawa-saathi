@@ -1,6 +1,11 @@
 {
   "patient": {
-    "name": {"en": "Amma", "te": "అమ్మ", "hi": "अम्मा", "kn": "ಅಮ್ಮ"},
+    "name": {
+      "en": "Amma",
+      "te": "అమ్మ",
+      "hi": "अम्मा",
+      "kn": "ಅಮ್ಮ"
+    },
     "age": 68,
     "city": "Tirupati"
   },
@@ -12,7 +17,13 @@
       "name": "Amlodipine",
       "strength": "5 mg",
       "form": "tablet",
-      "pill": {"shape": "round", "size": "small", "colors": ["#ffffff"]},
+      "pill": {
+        "shape": "round",
+        "size": "small",
+        "colors": [
+          "#ffffff"
+        ]
+      },
       "look": {
         "en": "small white round tablet",
         "te": "చిన్న తెల్లటి గుండ్రని మాత్ర",
@@ -31,17 +42,29 @@
         "hi": "बीपी, यानी ब्लड प्रेशर",
         "kn": "ಬಿಪಿ, ಅಂದರೆ ರಕ್ತದೊತ್ತಡ"
       },
-      "times": ["20:00"],
+      "times": [
+        "20:00"
+      ],
       "dose_per_time": 1,
       "food": "after",
-      "duration_days": null
+      "duration_days": null,
+      "purpose_key": "bp",
+      "colour": "white",
+      "shape": "round",
+      "size": "small"
     },
     {
       "id": "metformin",
       "name": "Metformin",
       "strength": "500 mg",
       "form": "tablet",
-      "pill": {"shape": "oval", "size": "large", "colors": ["#ffffff"]},
+      "pill": {
+        "shape": "oval",
+        "size": "large",
+        "colors": [
+          "#ffffff"
+        ]
+      },
       "look": {
         "en": "large white oval tablet",
         "te": "పెద్ద తెల్లటి పొడుగు మాత్ర",
@@ -60,17 +83,31 @@
         "hi": "शुगर",
         "kn": "ಶುಗರ್"
       },
-      "times": ["08:00", "20:00"],
+      "times": [
+        "08:00",
+        "20:00"
+      ],
       "dose_per_time": 1,
       "food": "after",
-      "duration_days": null
+      "duration_days": null,
+      "purpose_key": "sugar",
+      "colour": "white",
+      "shape": "oval",
+      "size": "large"
     },
     {
       "id": "amoxicillin",
       "name": "Amoxicillin",
       "strength": "500 mg",
       "form": "capsule",
-      "pill": {"shape": "capsule", "size": "large", "colors": ["#d62828", "#f6c90e"]},
+      "pill": {
+        "shape": "capsule",
+        "size": "large",
+        "colors": [
+          "#d62828",
+          "#f6c90e"
+        ]
+      },
       "look": {
         "en": "red-and-yellow capsule",
         "te": "ఎరుపు పసుపు రంగు క్యాప్సూల్",
@@ -89,11 +126,19 @@
         "hi": "इन्फेक्शन",
         "kn": "ಇನ್ಫೆಕ್ಷನ್"
       },
-      "times": ["08:00", "14:00", "20:00"],
+      "times": [
+        "08:00",
+        "14:00",
+        "20:00"
+      ],
       "dose_per_time": 1,
       "food": "any",
       "duration_days": 5,
-      "course_start_offset_days": -3
+      "course_start_offset_days": -3,
+      "purpose_key": "infection",
+      "colour": "red_yellow",
+      "shape": "capsule",
+      "size": "large"
     }
   ]
 }
