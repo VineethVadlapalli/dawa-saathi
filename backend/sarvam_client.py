@@ -1,0 +1,187 @@
+"""Thin Sarvam AI client: text-to-speech, speech-to-text, chat.
+
+- The key stays on the server (env SARVAM_API_KEY); the browser never sees it.
+- 10 s timeout, one retry on network errors / 429 / 5xx, then a clean SarvamError.
+- TTS audio is cached in memory (and on disk for fixed phrases) so repeats cost nothing.
+Docs checked 2026-11-27: saaras:v4 STT, bulbul:v4-flash TTS, sarvam-105b-conversations chat.
+"""
+import base64
+import hashlib
+import json
+import os
+import time
+from collections import OrderedDict
+from pathlib import Path
+
+import httpx
+
+BASE_URL = "https://api.sarvam.ai"
+TIMEOUT_S = 10.0
+TTS_MODEL = os.environ.get("SARVAM_TTS_MODEL", "bulbul:v4-flash")
+STT_MODEL = os.environ.get("SARVAM_STT_MODEL", "saaras:v4")
+CHAT_MODEL = os.environ.get("SARVAM_CHAT_MODEL", "sarvam-105b-conversations")
+TTS_PACE = float(os.environ.get("SARVAM_TTS_PACE", "0.9"))
+SAMPLE_RATE = 24000
+
+# Native-language voices (bulbul:v4-flash). Overridable per language via env, e.g. SARVAM_VOICE_TE=pooja_te_conversation
+VOICES = {
+    "te": os.environ.get("SARVAM_VOICE_TE", "kavitha_te_conversation"),
+    "hi": os.environ.get("SARVAM_VOICE_HI", "roopa_hi_companion"),
+    "en": os.environ.get("SARVAM_VOICE_EN", "shalini_en_companion"),
+    "kn": os.environ.get("SARVAM_VOICE_KN", "chaitra_kn_conversation"),
+}
+LANG_CODES = {"te": "te-IN", "hi": "hi-IN", "en": "en-IN", "kn": "kn-IN"}
+
+CACHE_DIR = Path(os.environ.get("TTS_CACHE_DIR", "/data/tts_cache" if Path("/data").exists() else
+                                Path(__file__).resolve().parent.parent / "data_store" / "tts_cache"))
+
+
+class SarvamError(Exception):
+    def __init__(self, code: str, message: str = "", status: int = 503):
+        super().__init__(message or code)
+        self.code, self.status = code, status
+
+
+def api_key() -> str:
+    return os.environ.get("SARVAM_API_KEY", "").strip()
+
+
+def enabled() -> bool:
+    return bool(api_key())
+
+
+def _error_from(resp: httpx.Response) -> SarvamError:
+    try:
+        err = resp.json().get("error", {})
+    except ValueError:
+        err = {}
+    code = err.get("code") or f"http_{resp.status_code}"
+    if resp.status_code == 402:
+        code = "no_credits"
+    elif resp.status_code == 403:
+        code = "invalid_key"
+    elif resp.status_code == 429:
+        code = "rate_limited"
+    return SarvamError(code, err.get("message", ""), resp.status_code)
+
+
+def _request(method: str, path: str, **kw) -> dict:
+    """One call with a single retry for transient failures."""
+    if not enabled():
+        raise SarvamError("key_not_set", "Sarvam key not set", 503)
+    headers = kw.pop("headers", {})
+    headers["api-subscription-key"] = api_key()
+    last: SarvamError | None = None
+    for attempt in range(2):
+        try:
+            resp = httpx.request(method, BASE_URL + path, headers=headers, timeout=TIMEOUT_S, **kw)
+        except httpx.HTTPError as e:
+            last = SarvamError("network", type(e).__name__)
+        else:
+            if resp.status_code < 400:
+                return resp.json()
+            last = _error_from(resp)
+            if resp.status_code not in (429, 500, 502, 503, 504):
+                raise last  # 4xx (bad key, no credits, bad input): retrying won't help
+        if attempt == 0:
+            time.sleep(0.6)
+    raise last
+
+
+# ------------------------------------------------------------------ text to speech
+
+class _LRU(OrderedDict):
+    def __init__(self, size: int):
+        super().__init__()
+        self.size = size
+
+    def get_(self, k):
+        if k in self:
+            self.move_to_end(k)
+            return self[k]
+        return None
+
+    def put(self, k, v):
+        self[k] = v
+        self.move_to_end(k)
+        while len(self) > self.size:
+            self.popitem(last=False)
+
+
+_tts_mem = _LRU(300)
+stats = {"tts_calls": 0, "tts_cache_hits": 0, "stt_calls": 0, "chat_calls": 0}
+
+
+def _tts_key(text: str, lang: str, voice: str) -> str:
+    raw = f"{TTS_MODEL}|{voice}|{TTS_PACE}|{lang}|{text}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+
+def is_cached(text: str, lang: str, voice: str | None = None) -> bool:
+    key = _tts_key(text, lang, voice or VOICES.get(lang, VOICES["en"]))
+    return key in _tts_mem or (CACHE_DIR / f"{key}.b64").exists()
+
+
+def tts(text: str, lang: str, voice: str | None = None) -> tuple[str, bool]:
+    """Returns (base64 wav, from_cache)."""
+    voice = voice or VOICES.get(lang, VOICES["en"])
+    key = _tts_key(text, lang, voice)
+    hit = _tts_mem.get_(key)
+    if hit is None:
+        f = CACHE_DIR / f"{key}.b64"
+        if f.exists():
+            hit = f.read_text()
+            _tts_mem.put(key, hit)
+    if hit is not None:
+        stats["tts_cache_hits"] += 1
+        return hit, True
+    data = _request("POST", "/text-to-speech", json={
+        "text": text, "language_code": LANG_CODES.get(lang, "en-IN"), "model": TTS_MODEL,
+        "speaker": voice, "pace": TTS_PACE, "speech_sample_rate": SAMPLE_RATE,
+    })
+    audio = "".join(data.get("audios") or [])
+    if not audio:
+        raise SarvamError("empty_audio")
+    stats["tts_calls"] += 1
+    _tts_mem.put(key, audio)
+    try:  # disk cache survives restarts (Docker volume), so demos don't re-spend credits
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        (CACHE_DIR / f"{key}.b64").write_text(audio)
+    except OSError:
+        pass
+    return audio, False
+
+
+# ------------------------------------------------------------------ speech to text
+
+def stt(audio: bytes, filename: str, content_type: str, lang: str | None) -> dict:
+    """lang None/'unknown' -> auto-detect (used on the language screen)."""
+    stats["stt_calls"] += 1
+    form = {"model": STT_MODEL, "mode": "transcribe",
+            "language_code": LANG_CODES.get(lang or "", "unknown")}
+    data = _request("POST", "/speech-to-text", data=form,
+                    files={"file": (filename, audio, content_type or "audio/webm")})
+    return {"transcript": (data.get("transcript") or "").strip(), "language_code": data.get("language_code")}
+
+
+# ------------------------------------------------------------------ chat (intent only)
+
+def chat_json(system: str, user: str, schema: dict) -> dict:
+    stats["chat_calls"] += 1
+    data = _request("POST", "/v1/chat/completions", json={
+        "model": CHAT_MODEL,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "temperature": 0.0,
+        "max_tokens": 200,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "intent", "schema": schema, "strict": True}},
+    }, headers={"Authorization": f"Bearer {api_key()}"})
+    content = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+    content = content.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError as e:
+        raise SarvamError("bad_json", content[:120]) from e
+
+
+def decode_wav(b64: str) -> bytes:
+    return base64.b64decode(b64)

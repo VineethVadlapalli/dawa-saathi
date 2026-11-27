@@ -179,8 +179,15 @@ const App = (() => {
     chip.textContent = sarvam ? '🔊 Sarvam voice' : '🔈 Browser voice';
     chip.classList.toggle('sarvam', sarvam);
     const banner = $('#banner');
-    banner.hidden = state.config.sarvam_enabled;
-    banner.textContent = '⚠️ Sarvam key not set: using browser voice (limited languages)';
+    const why = state.config.sarvam_enabled ? Voice.downReason : 'key_not_set';
+    const BANNERS = {
+      key_not_set: 'Sarvam key not set: using browser voice (limited languages)',
+      no_credits: 'Sarvam credits used up: using browser voice (limited languages)',
+      invalid_key: 'Sarvam key not accepted: using browser voice (limited languages)',
+      daily_cap: 'Daily voice limit reached: using browser voice (limited languages)',
+    };
+    banner.hidden = !why;
+    banner.textContent = why ? '⚠️ ' + (BANNERS[why] || BANNERS.key_not_set) : '';
   }
 
   // ------------------------------------------------------------ routing
@@ -220,10 +227,17 @@ const App = (() => {
       $('#root').innerHTML = '<div class="result bad">⚠️ Cannot reach the Dawa Saathi server.</div>';
       return;
     }
+    Voice.configure({ sarvam: state.config.sarvam_enabled, status: state.config.sarvam_status });
     Voice.onState(s => {
       const el = $('#micState');
-      el.hidden = s !== 'listening';
-      el.textContent = '🎤 ' + t('listening');
+      el.hidden = !['listening', 'hearing', 'thinking'].includes(s);
+      el.dataset.state = s;
+      el.textContent = s === 'thinking' ? '⏳ ' + t('thinking') : '🎤 ' + t('listening');
+    });
+    Voice.onNotice((kind, code) => {
+      if (kind === 'mic_denied') toast('🎤 Microphone blocked: please tap the buttons', 5000);
+      else if (kind === 'down') { toast('Sarvam unavailable, using browser voice', 4000); if (state.lang) renderChrome(); }
+      else toast('Sarvam unavailable, using browser voice', 3000);
     });
     const saved = store('dawa.lang');
     if (saved && state.config.languages.some(l => l.id === saved)) await setLang(saved);

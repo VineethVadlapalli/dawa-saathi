@@ -6,6 +6,7 @@ schedule.answer() from the prescription, never by the language model.
 Word lists mix native script and romanised forms because patients code-switch
 ("BP tablet", "sugar maatre", "after food"). Non-English lists: native speaker to verify.
 """
+import json
 import re
 import unicodedata
 
@@ -272,3 +273,69 @@ def keyword_understand(text: str, expect: str = "question", candidates: list[str
     # about the night doses, which schedule.answer handles via the slot.
     result.update(intent=intent, confidence=0.85 if intent != "which_tablet_at_time" or slot else 0.7)
     return result
+
+
+# ---------------------------------------------------------------- Sarvam chat (optional)
+
+LLM_SYSTEM = """You classify what an elderly patient in India said to a medicine-reminder app.
+They may speak Telugu, Hindi, Kannada or English, often mixed, in native script or romanised.
+Return ONLY JSON. Never give medical advice. Never write an answer for the patient.
+
+intent must be one of:
+- yes / no: answering whether they took their medicine (expect=yes_no)
+- repeat, next, stop: navigation
+- which_tablet_at_time: which medicine to take at a time of day
+- before_or_after_food: whether to take a medicine before or after food
+- what_is_this_for: what a medicine is for
+- how_many_days: how long to keep taking a medicine
+- missed_dose_question: they missed or forgot a dose and ask what to do
+- week_summary: how they did this week
+- out_of_scope: anything else about health or medicines: side effects, stopping, skipping, changing
+  or doubling a dose, other medicines, symptoms, alcohol, diet advice
+- unclear: you cannot tell
+
+The prescription has exactly these medicines:
+- amlodipine: small white round tablet, for BP / blood pressure, at night
+- metformin: large white oval tablet, for sugar / diabetes, morning and night
+- amoxicillin: red-and-yellow capsule, for infection, morning, afternoon and night
+medicine_id: one of those ids ONLY if the patient clearly refers to exactly one; if it could be either white
+tablet, use null. slot: "08:00" morning, "14:00" afternoon, "20:00" night/dinner, else null.
+confidence: 0 to 1."""
+
+LLM_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "intent": {"type": "string", "enum": INTENTS + ["unclear"]},
+        "medicine_id": {"type": ["string", "null"], "enum": ["amlodipine", "metformin", "amoxicillin", None]},
+        "slot": {"type": ["string", "null"], "enum": ["08:00", "14:00", "20:00", None]},
+        "confidence": {"type": "number"},
+    },
+    "required": ["intent", "medicine_id", "slot", "confidence"],
+    "additionalProperties": False,
+}
+
+
+def llm_understand(text: str, expect: str, candidates: list[str] | None = None) -> dict:
+    from . import sarvam_client
+    user = json.dumps({"expect": expect, "candidates": candidates or [], "patient_said": text}, ensure_ascii=False)
+    return sarvam_client.chat_json(LLM_SYSTEM, user, LLM_SCHEMA)
+
+
+def merge_llm(kw: dict, llm: dict) -> dict:
+    """Combine keyword + LLM results. Safety rules always win; ambiguity is never resolved by guessing."""
+    out = dict(kw)
+    intent = llm.get("intent") if llm.get("intent") in INTENTS + ["unclear"] else "unclear"
+    conf = float(llm.get("confidence") or 0)
+    if kw["intent"] == "out_of_scope":           # a safety keyword was heard: keep the pharmacist line
+        out["source"] = "keywords+safety"
+        return out
+    if conf < MIN_CONFIDENCE or intent == "unclear":
+        return out if kw["intent"] not in ("unclear", "empty") else {**out, "intent": "unclear"}
+    out.update(intent=intent, confidence=conf, source="sarvam")
+    if llm.get("slot"):
+        out["slot"] = llm["slot"]
+    if len(kw.get("candidates") or []) > 1 and not kw.get("medicine_id"):
+        out["medicine_id"] = None                # "white tablet": ask which one
+    elif llm.get("medicine_id"):
+        out["medicine_id"] = llm["medicine_id"]
+    return out

@@ -4,16 +4,17 @@ Works with no secrets: without SARVAM_API_KEY the voice endpoints answer 503
 {"error": "key_not_set"} and the browser falls back to the Web Speech API.
 """
 import os
+import time
 from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, Query, UploadFile
+from fastapi import FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import i18n, intents, schedule
+from . import i18n, intents, limits, sarvam_client as sarvam, schedule
 from .store import Store, today
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,37 @@ store = Store()
 
 def sarvam_enabled() -> bool:
     return bool(os.environ.get("SARVAM_API_KEY", "").strip())
+
+
+SARVAM_STATE = {"status": "ok", "since": 0.0}  # "no_credits" / "invalid_key" after such an error
+RECHECK_S = 300  # after 5 min, try Sarvam again (e.g. credits were added)
+
+
+def sarvam_status() -> str:
+    if not sarvam_enabled():
+        return "key_not_set"
+    if SARVAM_STATE["status"] != "ok" and time.time() - SARVAM_STATE["since"] > RECHECK_S:
+        SARVAM_STATE["status"] = "ok"
+    return SARVAM_STATE["status"]
+
+
+def sarvam_error(e: "sarvam.SarvamError") -> JSONResponse:
+    if e.code in ("no_credits", "invalid_key"):
+        SARVAM_STATE.update(status=e.code, since=time.time())
+    return JSONResponse({"error": e.code, "message": str(e)}, status_code=503 if e.status >= 500 else 502)
+
+
+def limited(request: Request) -> JSONResponse | None:
+    """30/min per IP. Returns a 429 response if over the limit."""
+    if not limits.check_ip(limits.client_ip(request)):
+        return JSONResponse({"error": "rate_limited", "message": "Too many requests: using browser voice"},
+                            status_code=429)
+    return None
+
+
+def daily_cap_reached() -> JSONResponse:
+    return JSONResponse({"error": "daily_cap", "message": "Daily Sarvam limit reached: using browser voice"},
+                        status_code=429)
 
 
 def key_not_set() -> JSONResponse:
@@ -64,13 +96,14 @@ class TtsIn(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "sarvam": sarvam_enabled()}
+    return {"ok": True, "sarvam": sarvam_enabled(), "sarvam_status": sarvam_status()}
 
 
 @app.get("/api/config")
 def config():
     return {
         "sarvam_enabled": sarvam_enabled(),
+        "sarvam_status": sarvam_status(),
         "languages": [{"id": k, **v} for k, v in i18n.LANGS.items()],
         "default_lang": i18n.DEFAULT_LANG,
         "slots": schedule.all_slots(),
@@ -127,7 +160,7 @@ def schedule_now(time: str = Query("20:00", pattern=r"^\d{1,2}:\d{2}$"), lang: s
 # ---------------------------------------------------------------- understanding & answers
 
 @app.post("/api/understand")
-def understand(body: UnderstandIn):
+def understand(body: UnderstandIn, request: Request):
     lang = i18n.norm_lang(body.lang)
     expect = body.context.get("expect", "question")
     candidates = body.context.get("candidates") or None
@@ -136,6 +169,17 @@ def understand(body: UnderstandIn):
         return {"intent": "choose_language" if picked else ("empty" if not body.text.strip() else "unclear"),
                 "value": picked, "confidence": 0.9 if picked else 0.0, "source": "keywords", "text": body.text}
     result = intents.keyword_understand(body.text, expect, candidates)
+    use_llm = (sarvam_status() == "ok" and body.text.strip()
+               and (expect == "question" or result["intent"] == "unclear"))
+    if use_llm:
+        if limited(request) is None and limits.take_daily():
+            try:
+                result = intents.merge_llm(result, intents.llm_understand(body.text, expect, candidates))
+            except sarvam.SarvamError as e:
+                sarvam_error(e)
+                result["llm_error"] = e.code
+        else:
+            result["llm_error"] = "rate_limited"
     if result["intent"] not in ("unclear", "empty") and result["confidence"] < intents.MIN_CONFIDENCE:
         result["intent"] = "unclear"
     result["lang"] = lang
@@ -220,20 +264,48 @@ def demo_reset():
     return {"ok": True, "first_run": store.first_run.isoformat()}
 
 
-# ---------------------------------------------------------------- voice (Sarvam) — Phase 4
+# ---------------------------------------------------------------- voice (Sarvam)
 
 @app.post("/api/tts")
-def tts(body: TtsIn):
+def tts(body: TtsIn, request: Request):
     if not sarvam_enabled():
         return key_not_set()
-    return JSONResponse({"error": "sarvam_unavailable"}, status_code=503)
+    if (r := limited(request)):
+        return r
+    lang = i18n.norm_lang(body.lang)
+    try:
+        if not sarvam.is_cached(body.text, lang) and not limits.take_daily():
+            return daily_cap_reached()
+        audio, cached = sarvam.tts(body.text, lang)
+    except sarvam.SarvamError as e:
+        return sarvam_error(e)
+    SARVAM_STATE["status"] = "ok"
+    return {"audio_base64": audio, "format": "wav", "cached": cached}
 
 
 @app.post("/api/stt")
-async def stt(audio: UploadFile = File(...), lang: str = Form("te")):
+async def stt(request: Request, audio: UploadFile = File(...), lang: str = Form("te")):
     if not sarvam_enabled():
         return key_not_set()
-    return JSONResponse({"error": "sarvam_unavailable"}, status_code=503)
+    if (r := limited(request)):
+        return r
+    if not limits.take_daily():
+        return daily_cap_reached()
+    data = await audio.read()
+    if len(data) < 1200:  # ~nothing recorded
+        return {"transcript": "", "language_code": None}
+    try:
+        out = sarvam.stt(data, audio.filename or "speech.webm", audio.content_type, None if lang == "auto" else i18n.norm_lang(lang))
+    except sarvam.SarvamError as e:
+        return sarvam_error(e)
+    if out.get("language_code"):
+        out["lang"] = i18n.norm_lang(out["language_code"])
+    return out
+
+
+@app.get("/api/sarvam/stats")
+def sarvam_stats():
+    return {**sarvam.stats, **limits.daily_used(), "status": SARVAM_STATE["status"]}
 
 
 # Static frontend last, so /api routes win.
