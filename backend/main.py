@@ -271,12 +271,14 @@ def demo_reset():
 def tts(body: TtsIn, request: Request):
     if not sarvam_enabled():
         return key_not_set()
-    if (r := limited(request)):
-        return r
     lang = i18n.norm_lang(body.lang)
     try:
-        if not sarvam.is_cached(body.text, lang) and not limits.take_daily():
-            return daily_cap_reached()
+        # Cached/pre-recorded audio costs nothing, so only real Sarvam calls count toward the limits.
+        if not sarvam.is_cached(body.text, lang):
+            if (r := limited(request)):
+                return r
+            if not limits.take_daily():
+                return daily_cap_reached()
         audio, cached = sarvam.tts(body.text, lang)
     except sarvam.SarvamError as e:
         return sarvam_error(e)

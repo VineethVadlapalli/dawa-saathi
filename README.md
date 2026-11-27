@@ -4,7 +4,7 @@
 The patient hears her schedule, answers dose-time check-ins by voice, asks questions in her own words, and her family is alerted when doses are missed repeatedly. No typing anywhere. It also works as a plain phone call, for patients without a smartphone.
 
 > Built for **Scaler × Wispr Flow "Build for Bharat"**, Round 2. Theme: **Healthcare access**.
-> Prototype with sample data. **Not medical advice.**
+> **Try it live: https://dawa-saathi.onrender.com** · Prototype with sample data. **Not medical advice.**
 
 <p>
 <img src="docs/screenshots/1-start.jpg" width="160" alt="Start">
@@ -43,7 +43,7 @@ Open **http://localhost:8080**, preferably in Chrome, and allow the microphone.
 - Data, the SQLite dose log, survives restarts in a Docker volume. There is no external database and no paid service is needed to start.
 - Tests: `docker compose run --rm app python -m pytest -q backend/tests` (51 tests).
 
-**Live demo:** _link added after deployment (Render)._
+**Live demo: https://dawa-saathi.onrender.com** (Render free tier, Singapore. If it has been idle, the first load takes about a minute to wake up.)
 
 ### With vs without a Sarvam key
 

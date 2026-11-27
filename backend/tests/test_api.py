@@ -49,3 +49,13 @@ def test_understand_and_answer_keyword_fallback():
     assert u["intent"] == "which_tablet_at_time" and u["source"] == "keywords"
     a = client.post("/api/answer", json={"intent": u["intent"], "slot": u["slot"], "lang": "en"}).json()
     assert a["text"].startswith("At 8 PM, take the small white round BP tablet")
+
+
+def test_cached_audio_does_not_count_toward_rate_limit(monkeypatch):
+    from backend import limits, sarvam_client
+    monkeypatch.setenv("SARVAM_API_KEY", "test-not-real")
+    monkeypatch.setattr(sarvam_client, "is_cached", lambda text, lang, voice=None: True)
+    monkeypatch.setattr(sarvam_client, "tts", lambda text, lang, voice=None: ("QUJD", True))
+    monkeypatch.setattr(limits, "PER_IP_PER_MIN", 2)
+    codes = {client.post("/api/tts", json={"text": "x", "lang": "te"}).status_code for _ in range(5)}
+    assert codes == {200}
