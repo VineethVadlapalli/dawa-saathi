@@ -1,0 +1,365 @@
+"""Every phrase Dawa Saathi speaks or shows, in Telugu, Hindi, English and Kannada.
+
+Medical answers are built ONLY from these templates + prescription.json.
+The LLM never writes what the patient hears.
+
+NOTE: te / hi / kn text was written by the build team — native speaker to verify.
+"""
+
+LANGS = {
+    "te": {"code": "te-IN", "name": "తెలుగు", "english": "Telugu"},
+    "hi": {"code": "hi-IN", "name": "हिन्दी", "english": "Hindi"},
+    "en": {"code": "en-IN", "name": "English", "english": "English"},
+    "kn": {"code": "kn-IN", "name": "ಕನ್ನಡ", "english": "Kannada"},
+}
+DEFAULT_LANG = "te"
+
+CONJ = {
+    "and": {"en": "and", "te": "మరియు", "hi": "और", "kn": "ಮತ್ತು"},
+    "or": {"en": "or", "te": "లేదా", "hi": "या", "kn": "ಅಥವಾ"},
+}
+
+FOOD = {
+    "after": {"en": "after food", "te": "భోజనం తర్వాత", "hi": "खाने के बाद", "kn": "ಊಟದ ನಂತರ"},
+    "before": {"en": "before food", "te": "భోజనానికి ముందు", "hi": "खाने से पहले", "kn": "ಊಟಕ್ಕೆ ಮುಂಚೆ"},
+    "any": {
+        "en": "before or after food, either is fine",
+        "te": "భోజనానికి ముందు లేదా తర్వాత, ఎప్పుడైనా పర్వాలేదు",
+        "hi": "खाने से पहले या बाद, कभी भी ठीक है",
+        "kn": "ಊಟಕ್ಕೆ ಮುಂಚೆ ಅಥವಾ ನಂತರ, ಯಾವಾಗಲಾದರೂ ಪರವಾಗಿಲ್ಲ",
+    },
+}
+
+# Part of day, used to say times naturally ("రాత్రి 8 గంటలకు", "रात 8 बजे").
+DAYPART = {
+    "morning": {"en": "AM", "te": "ఉదయం", "hi": "सुबह", "kn": "ಬೆಳಿಗ್ಗೆ"},
+    "afternoon": {"en": "PM", "te": "మధ్యాహ్నం", "hi": "दोपहर", "kn": "ಮಧ್ಯಾಹ್ನ"},
+    "evening": {"en": "PM", "te": "సాయంత్రం", "hi": "शाम", "kn": "ಸಂಜೆ"},
+    "night": {"en": "PM", "te": "రాత్రి", "hi": "रात", "kn": "ರಾತ್ರಿ"},
+}
+
+# Spoken phrases. {placeholders} are filled by schedule.py.
+PHRASES = {
+    "say_language": {
+        "en": "Say or tap your language.",
+        "te": "మీ భాష చెప్పండి, లేదా నొక్కండి.",
+        "hi": "अपनी भाषा बोलिए, या दबाइए.",
+        "kn": "ನಿಮ್ಮ ಭಾಷೆ ಹೇಳಿ, ಅಥವಾ ಒತ್ತಿ.",
+    },
+    "welcome": {
+        "en": "Namaste, {patient}. I am Dawa Saathi. I will help you with your medicines.",
+        "te": "నమస్కారం {patient}. నేను దవా సాథీ. మీ మందుల గురించి నేను మీకు చెబుతాను.",
+        "hi": "नमस्ते {patient}. मैं दवा साथी हूँ. आपकी दवाइयों में मैं आपकी मदद करूँगी.",
+        "kn": "ನಮಸ್ಕಾರ {patient}. ನಾನು ದವಾ ಸಾಥಿ. ನಿಮ್ಮ ಮಾತ್ರೆಗಳ ಬಗ್ಗೆ ನಾನು ಹೇಳುತ್ತೇನೆ.",
+    },
+    "reminder_one": {
+        "en": "It's {time}. Time for the {meds}, {food}. Have you taken it?",
+        "te": "ఇప్పుడు {time}. {meds} వేసుకునే సమయం అయింది, {food}. వేసుకున్నారా?",
+        "hi": "अभी {time} हैं. {meds} लेने का समय हो गया है, {food}. क्या आपने ले ली?",
+        "kn": "ಈಗ {time}. {meds} ತೆಗೆದುಕೊಳ್ಳುವ ಸಮಯ, {food}. ತೆಗೆದುಕೊಂಡಿರಾ?",
+    },
+    "reminder_many": {
+        "en": "It's {time}. Time for the {meds}, {food}. Have you taken them?",
+        "te": "ఇప్పుడు {time}. {meds} వేసుకునే సమయం అయింది, {food}. వేసుకున్నారా?",
+        "hi": "अभी {time} हैं. {meds} लेने का समय हो गया है, {food}. क्या आपने ले लीं?",
+        "kn": "ಈಗ {time}. {meds} ತೆಗೆದುಕೊಳ್ಳುವ ಸಮಯ, {food}. ತೆಗೆದುಕೊಂಡಿರಾ?",
+    },
+    "reminder_mixed": {
+        "en": "It's {time}. Time for the {meds}. Have you taken them?",
+        "te": "ఇప్పుడు {time}. {meds} వేసుకునే సమయం అయింది. వేసుకున్నారా?",
+        "hi": "अभी {time} हैं. {meds} लेने का समय हो गया है. क्या आपने ले लीं?",
+        "kn": "ಈಗ {time}. {meds} ತೆಗೆದುಕೊಳ್ಳುವ ಸಮಯ. ತೆಗೆದುಕೊಂಡಿರಾ?",
+    },
+    "confirm_taken": {
+        "en": "You said you took them. Is that right?",
+        "te": "మీరు వేసుకున్నాను అన్నారు. సరేనా?",
+        "hi": "आपने कहा कि आपने ले ली है. सही है?",
+        "kn": "ನೀವು ತೆಗೆದುಕೊಂಡೆ ಎಂದಿರಿ. ಸರಿಯಾ?",
+    },
+    "confirm_missed": {
+        "en": "You said you have not taken them yet. Is that right?",
+        "te": "మీరు ఇంకా వేసుకోలేదు అన్నారు. సరేనా?",
+        "hi": "आपने कहा कि अभी नहीं ली है. सही है?",
+        "kn": "ನೀವು ಇನ್ನೂ ತೆಗೆದುಕೊಂಡಿಲ್ಲ ಎಂದಿರಿ. ಸರಿಯಾ?",
+    },
+    "reask": {
+        "en": "Okay. Have you taken your medicines? Please say yes or no.",
+        "te": "సరే. మందులు వేసుకున్నారా? అవును లేదా లేదు అని చెప్పండి.",
+        "hi": "ठीक है. क्या आपने दवा ले ली? हाँ या नहीं बोलिए.",
+        "kn": "ಸರಿ. ಮಾತ್ರೆ ತೆಗೆದುಕೊಂಡಿರಾ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಹೇಳಿ.",
+    },
+    "logged_taken": {
+        "en": "Very good. I have noted it.",
+        "te": "చాలా మంచిది. నేను రాసుకున్నాను.",
+        "hi": "बहुत अच्छा. मैंने लिख लिया है.",
+        "kn": "ತುಂಬಾ ಒಳ್ಳೆಯದು. ನಾನು ಬರೆದುಕೊಂಡೆ.",
+    },
+    "logged_missed": {
+        "en": "Please take them now, {food}. I'll ask again in 15 minutes.",
+        "te": "దయచేసి ఇప్పుడే వేసుకోండి, {food}. 15 నిమిషాల తర్వాత మళ్ళీ అడుగుతాను.",
+        "hi": "कृपया अभी ले लीजिए, {food}. मैं 15 मिनट बाद फिर पूछूँगी.",
+        "kn": "ದಯವಿಟ್ಟು ಈಗಲೇ ತೆಗೆದುಕೊಳ್ಳಿ, {food}. 15 ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಕೇಳುತ್ತೇನೆ.",
+    },
+    "not_caught": {
+        "en": "Sorry, I didn't catch that. Please say it again, or tap the button.",
+        "te": "క్షమించండి, నాకు వినిపించలేదు. మళ్ళీ చెప్పండి, లేదా బటన్ నొక్కండి.",
+        "hi": "माफ़ कीजिए, मैं सुन नहीं पाई. फिर से बोलिए, या बटन दबाइए.",
+        "kn": "ಕ್ಷಮಿಸಿ, ನನಗೆ ಕೇಳಿಸಲಿಲ್ಲ. ಮತ್ತೆ ಹೇಳಿ, ಅಥವಾ ಬಟನ್ ಒತ್ತಿ.",
+    },
+    "tap_only": {
+        "en": "That's okay. Please tap a button below.",
+        "te": "పర్వాలేదు. కింద ఉన్న బటన్ నొక్కండి.",
+        "hi": "कोई बात नहीं. नीचे वाला बटन दबाइए.",
+        "kn": "ಪರವಾಗಿಲ್ಲ. ಕೆಳಗಿನ ಬಟನ್ ಒತ್ತಿ.",
+    },
+    "out_of_scope": {
+        "en": "I can only help with this prescription. Please ask your pharmacist or doctor.",
+        "te": "నేను ఈ ప్రిస్క్రిప్షన్ గురించి మాత్రమే చెప్పగలను. దయచేసి మీ ఫార్మసిస్ట్ లేదా డాక్టర్‌ని అడగండి.",
+        "hi": "मैं सिर्फ़ इस पर्चे के बारे में बता सकती हूँ. कृपया अपने फ़ार्मासिस्ट या डॉक्टर से पूछिए.",
+        "kn": "ನಾನು ಈ ಪ್ರಿಸ್ಕ್ರಿಪ್ಷನ್ ಬಗ್ಗೆ ಮಾತ್ರ ಹೇಳಬಲ್ಲೆ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಫಾರ್ಮಸಿಸ್ಟ್ ಅಥವಾ ಡಾಕ್ಟರ್‌ರನ್ನು ಕೇಳಿ.",
+    },
+    "unclear": {
+        "en": "Sorry, I didn't understand. You can ask, for example: which tablet at night?",
+        "te": "క్షమించండి, అర్థం కాలేదు. ఉదాహరణకు: రాత్రి ఏ మాత్ర? అని అడగండి.",
+        "hi": "माफ़ कीजिए, समझ नहीं आया. जैसे पूछिए: रात को कौन सी गोली?",
+        "kn": "ಕ್ಷಮಿಸಿ, ಅರ್ಥವಾಗಲಿಲ್ಲ. ಉದಾಹರಣೆಗೆ: ರಾತ್ರಿ ಯಾವ ಮಾತ್ರೆ? ಎಂದು ಕೇಳಿ.",
+    },
+    "clarify": {
+        "en": "Do you mean the {options}?",
+        "te": "{options}? ఏ మందు గురించి అడుగుతున్నారు?",
+        "hi": "{options}? आप किस दवा के बारे में पूछ रहे हैं?",
+        "kn": "{options}? ಯಾವುದರ ಬಗ್ಗೆ ಕೇಳುತ್ತಿದ್ದೀರಿ?",
+    },
+    "ans_which_at_time": {
+        "en": "{time}, take the {meds}, {food}.",
+        "te": "{time} {meds} వేసుకోవాలి, {food}.",
+        "hi": "{time} {meds} लेनी है, {food}.",
+        "kn": "{time} {meds} ತೆಗೆದುಕೊಳ್ಳಿ, {food}.",
+    },
+    "ans_which_at_time_mixed": {
+        "en": "{time}, take the {meds}.",
+        "te": "{time} {meds} వేసుకోవాలి.",
+        "hi": "{time} {meds} लेनी है.",
+        "kn": "{time} {meds} ತೆಗೆದುಕೊಳ್ಳಿ.",
+    },
+    "ans_none_at_time": {
+        "en": "There is no medicine {time}.",
+        "te": "{time} మందులు ఏమీ లేవు.",
+        "hi": "{time} कोई दवा नहीं है.",
+        "kn": "{time} ಯಾವ ಮಾತ್ರೆಯೂ ಇಲ್ಲ.",
+    },
+    "ans_food": {
+        "en": "Take the {meds} {food}.",
+        "te": "{meds} {food} వేసుకోండి.",
+        "hi": "{meds} {food} लीजिए.",
+        "kn": "{meds} {food} ತೆಗೆದುಕೊಳ್ಳಿ.",
+    },
+    "ans_food_any": {
+        "en": "You can take the {meds} before or after food, either is fine.",
+        "te": "{meds} భోజనానికి ముందు లేదా తర్వాత, ఎప్పుడైనా వేసుకోవచ్చు.",
+        "hi": "{meds} खाने से पहले या बाद, कभी भी ले सकते हैं.",
+        "kn": "{meds} ಊಟಕ್ಕೆ ಮುಂಚೆ ಅಥವಾ ನಂತರ, ಯಾವಾಗ ಬೇಕಾದರೂ ತೆಗೆದುಕೊಳ್ಳಬಹುದು.",
+    },
+    "ans_purpose": {
+        "en": "The {med} is for {purpose}.",
+        "te": "{med} {purpose} కోసం.",
+        "hi": "{med} {purpose} के लिए है.",
+        "kn": "{med} ಅನ್ನು {purpose} ಗಾಗಿ ಕೊಟ್ಟಿದ್ದಾರೆ.",
+    },
+    "ans_days_course": {
+        "en": "Take the {med} for {days} days in total. {left} days left, including today.",
+        "te": "{med} మొత్తం {days} రోజులు వేసుకోవాలి. ఈ రోజుతో కలిపి ఇంకా {left} రోజులు.",
+        "hi": "{med} कुल {days} दिन लेना है. आज मिलाकर {left} दिन बाकी हैं.",
+        "kn": "{med} ಒಟ್ಟು {days} ದಿನ ತೆಗೆದುಕೊಳ್ಳಬೇಕು. ಇಂದು ಸೇರಿ ಇನ್ನೂ {left} ದಿನ ಇದೆ.",
+    },
+    "ans_days_done": {
+        "en": "The {days}-day course of the {med} is finished.",
+        "te": "{med} {days} రోజుల కోర్సు పూర్తయింది.",
+        "hi": "{med} का {days} दिन का कोर्स पूरा हो गया है.",
+        "kn": "{med} {days} ದಿನದ ಕೋರ್ಸ್ ಮುಗಿದಿದೆ.",
+    },
+    "ans_days_ongoing": {
+        "en": "The {med} is a daily medicine. Keep taking it every day, as your doctor said.",
+        "te": "{med} రోజూ వేసుకునే మందు. డాక్టర్ చెప్పినట్లు రోజూ వేసుకోండి.",
+        "hi": "{med} रोज़ की दवा है. डॉक्टर के कहे अनुसार रोज़ लीजिए.",
+        "kn": "{med} ದಿನಾ ತೆಗೆದುಕೊಳ್ಳುವ ಮಾತ್ರೆ. ಡಾಕ್ಟರ್ ಹೇಳಿದಂತೆ ದಿನಾ ತೆಗೆದುಕೊಳ್ಳಿ.",
+    },
+    "ans_missed_dose": {
+        "en": "If you missed a dose, please ask your pharmacist or doctor before taking anything extra.",
+        "te": "మందు మిస్ అయితే, అదనంగా వేసుకునే ముందు మీ ఫార్మసిస్ట్ లేదా డాక్టర్‌ని అడగండి.",
+        "hi": "अगर कोई ख़ुराक छूट गई है, तो ज़्यादा लेने से पहले अपने फ़ार्मासिस्ट या डॉक्टर से पूछिए.",
+        "kn": "ಮಾತ್ರೆ ತಪ್ಪಿದರೆ, ಹೆಚ್ಚು ತೆಗೆದುಕೊಳ್ಳುವ ಮೊದಲು ನಿಮ್ಮ ಫಾರ್ಮಸಿಸ್ಟ್ ಅಥವಾ ಡಾಕ್ಟರ್‌ರನ್ನು ಕೇಳಿ.",
+    },
+    "med_intro": {
+        "en": "The {look}. This is {name} {strength}, for {purpose}. Take one {times}, {food}. {duration}",
+        "te": "{look}. ఇది {name} {strength}, {purpose} కోసం. {times} ఒకటి చొప్పున వేసుకోండి, {food}. {duration}",
+        "hi": "{look}. यह {name} {strength} है, {purpose} के लिए. {times} एक-एक लीजिए, {food}. {duration}",
+        "kn": "{look}. ಇದು {name} {strength}, {purpose} ಗಾಗಿ. {times} ಒಂದೊಂದು ತೆಗೆದುಕೊಳ್ಳಿ, {food}. {duration}",
+    },
+    "duration_ongoing": {"en": "Every day.", "te": "ప్రతి రోజూ.", "hi": "हर रोज़.", "kn": "ಪ್ರತಿ ದಿನ."},
+    "duration_course": {
+        "en": "For {days} days only. {left} days left.",
+        "te": "{days} రోజులు మాత్రమే. ఇంకా {left} రోజులు.",
+        "hi": "सिर्फ़ {days} दिन. {left} दिन बाकी.",
+        "kn": "{days} ದಿನ ಮಾತ್ರ. ಇನ್ನೂ {left} ದಿನ.",
+    },
+    "listen_intro": {
+        "en": "You have {n} medicines. After each one, say next, or repeat.",
+        "te": "మీకు {n} మందులు ఉన్నాయి. ప్రతి దాని తర్వాత, తర్వాత అని లేదా మళ్ళీ అని చెప్పండి.",
+        "hi": "आपकी {n} दवाइयाँ हैं. हर एक के बाद अगला, या फिर से, बोलिए.",
+        "kn": "ನಿಮಗೆ {n} ಮಾತ್ರೆಗಳಿವೆ. ಪ್ರತಿಯೊಂದರ ನಂತರ ಮುಂದೆ, ಅಥವಾ ಮತ್ತೆ, ಎಂದು ಹೇಳಿ.",
+    },
+    "listen_done": {
+        "en": "That's all your medicines.",
+        "te": "మీ మందులు అన్నీ ఇవే.",
+        "hi": "बस, यही आपकी सारी दवाइयाँ हैं.",
+        "kn": "ನಿಮ್ಮ ಎಲ್ಲಾ ಮಾತ್ರೆಗಳು ಇಷ್ಟೇ.",
+    },
+    "week_summary": {
+        "en": "This week you took {taken} of {total} doses.",
+        "te": "ఈ వారం {total} లో {taken} మోతాదులు వేసుకున్నారు.",
+        "hi": "इस हफ़्ते आपने {total} में से {taken} ख़ुराक लीं.",
+        "kn": "ಈ ವಾರ {total} ರಲ್ಲಿ {taken} ಡೋಸ್ ತೆಗೆದುಕೊಂಡಿದ್ದೀರಿ.",
+    },
+    "week_missed": {
+        "en": "{missed} were missed.",
+        "te": "{missed} మిస్ అయ్యాయి.",
+        "hi": "{missed} छूट गईं.",
+        "kn": "{missed} ತಪ್ಪಿವೆ.",
+    },
+    "week_perfect": {
+        "en": "Well done, you did not miss any.",
+        "te": "చాలా బాగుంది, ఒక్కటి కూడా మిస్ కాలేదు.",
+        "hi": "बहुत बढ़िया, एक भी नहीं छूटी.",
+        "kn": "ತುಂಬಾ ಚೆನ್ನಾಗಿದೆ, ಒಂದೂ ತಪ್ಪಿಲ್ಲ.",
+    },
+    "alert_repeat_miss": {
+        "en": "{patient} missed the {med} twice in a row ({time}).",
+        "te": "{patient} {med} వరుసగా రెండు సార్లు మిస్ అయ్యారు ({time}).",
+        "hi": "{patient} की {med} लगातार दो बार छूट गई ({time}).",
+        "kn": "{patient} ಅವರ {med} ಸತತ ಎರಡು ಬಾರಿ ತಪ್ಪಿದೆ ({time}).",
+    },
+    "alert_many_missed": {
+        "en": "{patient} missed {count} doses in the last 2 days.",
+        "te": "{patient} గత 2 రోజుల్లో {count} మోతాదులు మిస్ అయ్యారు.",
+        "hi": "{patient} की पिछले 2 दिनों में {count} ख़ुराक छूट गईं.",
+        "kn": "{patient} ಕಳೆದ 2 ದಿನಗಳಲ್ಲಿ {count} ಡೋಸ್ ತಪ್ಪಿಸಿದ್ದಾರೆ.",
+    },
+}
+
+# On-screen labels (short; always shown next to an icon).
+UI = {
+    "tap_to_start": {"en": "Tap to start", "te": "ప్రారంభించడానికి నొక్కండి", "hi": "शुरू करने के लिए दबाइए", "kn": "ಪ್ರಾರಂಭಿಸಲು ಒತ್ತಿ"},
+    "nav_meds": {"en": "Medicines", "te": "మందులు", "hi": "दवाइयाँ", "kn": "ಮಾತ್ರೆಗಳು"},
+    "nav_checkin": {"en": "Dose time", "te": "మందు సమయం", "hi": "दवा का समय", "kn": "ಮಾತ್ರೆ ಸಮಯ"},
+    "nav_ask": {"en": "Ask", "te": "అడగండి", "hi": "पूछिए", "kn": "ಕೇಳಿ"},
+    "nav_week": {"en": "My week", "te": "నా వారం", "hi": "मेरा हफ़्ता", "kn": "ನನ್ನ ವಾರ"},
+    "listen_all": {"en": "Listen", "te": "వినండి", "hi": "सुनिए", "kn": "ಕೇಳಿಸಿಕೊಳ್ಳಿ"},
+    "repeat": {"en": "Repeat", "te": "మళ్ళీ", "hi": "फिर से", "kn": "ಮತ್ತೆ"},
+    "next": {"en": "Next", "te": "తర్వాత", "hi": "अगला", "kn": "ಮುಂದೆ"},
+    "stop": {"en": "Stop", "te": "ఆపండి", "hi": "रुकिए", "kn": "ನಿಲ್ಲಿಸಿ"},
+    "yes": {"en": "Yes", "te": "అవును", "hi": "हाँ", "kn": "ಹೌದು"},
+    "no": {"en": "No", "te": "లేదు", "hi": "नहीं", "kn": "ಇಲ್ಲ"},
+    "pretend_time": {"en": "Pretend the time is", "te": "సమయం ఇది అనుకోండి", "hi": "मान लीजिए समय है", "kn": "ಸಮಯ ಇದು ಎಂದುಕೊಳ್ಳಿ"},
+    "hold_to_talk": {"en": "Hold and speak", "te": "నొక్కి పట్టి మాట్లాడండి", "hi": "दबाकर बोलिए", "kn": "ಒತ್ತಿ ಹಿಡಿದು ಮಾತನಾಡಿ"},
+    "listening": {"en": "Listening…", "te": "వింటున్నాను…", "hi": "सुन रही हूँ…", "kn": "ಕೇಳುತ್ತಿದ್ದೇನೆ…"},
+    "thinking": {"en": "One moment…", "te": "ఒక్క క్షణం…", "hi": "एक पल…", "kn": "ಒಂದು ಕ್ಷಣ…"},
+    "you_said": {"en": "You said", "te": "మీరు అన్నది", "hi": "आपने कहा", "kn": "ನೀವು ಹೇಳಿದ್ದು"},
+    "try_saying": {"en": "Try asking", "te": "ఇలా అడగండి", "hi": "ऐसे पूछिए", "kn": "ಹೀಗೆ ಕೇಳಿ"},
+    "ask_again_now": {"en": "15 minutes later: ask again", "te": "15 నిమిషాల తర్వాత: మళ్ళీ అడుగు", "hi": "15 मिनट बाद: फिर पूछो", "kn": "15 ನಿಮಿಷದ ನಂತರ: ಮತ್ತೆ ಕೇಳು"},
+    "hear_summary": {"en": "How did I do?", "te": "నేను ఎలా చేశాను?", "hi": "मैंने कैसा किया?", "kn": "ನಾನು ಹೇಗೆ ಮಾಡಿದೆ?"},
+    "taken": {"en": "Taken", "te": "వేసుకున్నారు", "hi": "ली", "kn": "ತೆಗೆದುಕೊಂಡರು"},
+    "missed": {"en": "Missed", "te": "మిస్", "hi": "छूटी", "kn": "ತಪ್ಪಿದೆ"},
+    "pending": {"en": "Not yet", "te": "ఇంకా లేదు", "hi": "अभी नहीं", "kn": "ಇನ್ನೂ ಇಲ್ಲ"},
+    "today": {"en": "Today", "te": "ఈ రోజు", "hi": "आज", "kn": "ಇಂದು"},
+    "no_doses": {"en": "No medicine at this time", "te": "ఈ సమయంలో మందు లేదు", "hi": "इस समय कोई दवा नहीं", "kn": "ಈ ಸಮಯದಲ್ಲಿ ಮಾತ್ರೆ ಇಲ್ಲ"},
+    "days_left": {"en": "{n} days left", "te": "ఇంకా {n} రోజులు", "hi": "{n} दिन बाकी", "kn": "ಇನ್ನೂ {n} ದಿನ"},
+    "every_day": {"en": "Every day", "te": "ప్రతి రోజూ", "hi": "हर रोज़", "kn": "ಪ್ರತಿ ದಿನ"},
+    "family": {"en": "Family", "te": "కుటుంబం", "hi": "परिवार", "kn": "ಕುಟುಂಬ"},
+    "phone_mode": {"en": "Basic phone", "te": "సాధారణ ఫోన్", "hi": "साधारण फ़ोन", "kn": "ಸಾಮಾನ್ಯ ಫೋನ್"},
+}
+
+EXAMPLES = {
+    "en": ["Which tablet at night?", "Capsule before food?", "What is the BP tablet for?"],
+    "te": ["రాత్రి ఏ మాత్ర?", "క్యాప్సూల్ భోజనానికి ముందా?", "బీపీ మాత్ర ఎందుకు?"],
+    "hi": ["रात को कौन सी गोली?", "कैप्सूल खाने से पहले?", "बीपी की गोली किसलिए है?"],
+    "kn": ["ರಾತ್ರಿ ಯಾವ ಮಾತ್ರೆ?", "ಕ್ಯಾಪ್ಸೂಲ್ ಊಟಕ್ಕೆ ಮುಂಚೆನಾ?", "ಬಿಪಿ ಮಾತ್ರೆ ಯಾಕೆ?"],
+}
+
+
+def norm_lang(lang: str | None) -> str:
+    lang = (lang or "").split("-")[0].lower()
+    return lang if lang in LANGS else DEFAULT_LANG
+
+
+def _pick(table: dict, key: str, lang: str) -> str:
+    entry = table[key]
+    return entry.get(lang) or entry["en"]
+
+
+def t(key: str, lang: str, **kw) -> str:
+    """Fill a spoken phrase. English gets sentence-case."""
+    text = _pick(PHRASES, key, norm_lang(lang)).format(**kw)
+    text = " ".join(text.split())
+    if text and text[0].islower():
+        text = text[0].upper() + text[1:]
+    return text
+
+
+def ui(key: str, lang: str, **kw) -> str:
+    return _pick(UI, key, norm_lang(lang)).format(**kw)
+
+
+def food(relation: str, lang: str) -> str:
+    return _pick(FOOD, relation, norm_lang(lang))
+
+
+def join(items: list[str], lang: str, conj: str = "and", article: bool = True) -> str:
+    """Join with a localised 'and'/'or'. English repeats 'the' for medicine lists."""
+    word = CONJ[conj][norm_lang(lang)]
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    if norm_lang(lang) == "en" and article:  # template supplies the first "the"
+        items = [items[0]] + [f"the {x}" for x in items[1:]]
+    return ", ".join(items[:-1]) + f" {word} " + items[-1]
+
+
+def daypart(hour: int) -> str:
+    if 4 <= hour < 12:
+        return "morning"
+    if 12 <= hour < 16:
+        return "afternoon"
+    if 16 <= hour < 19:
+        return "evening"
+    return "night"
+
+
+def time_phrase(hhmm: str, lang: str, form: str = "at") -> str:
+    """'20:00' -> 'at 8 PM' / 'రాత్రి 8 గంటలకు' (form='at') or 'రాత్రి 8 గంటలు' (form='is')."""
+    lang = norm_lang(lang)
+    h, m = (int(x) for x in hhmm.split(":"))
+    h12 = h % 12 or 12
+    clock = f"{h12}:{m:02d}" if m else f"{h12}"
+    part = DAYPART[daypart(h)][lang]
+    if lang == "en":
+        base = f"{clock} {'AM' if h < 12 else 'PM'}"
+        return f"at {base}" if form == "at" else base
+    if lang == "te":
+        return f"{part} {clock} గంటలకు" if form == "at" else f"{part} {clock} గంటలు"
+    if lang == "hi":
+        return f"{part} {clock} बजे"
+    return f"{part} {clock} ಗಂಟೆಗೆ" if form == "at" else f"{part} {clock} ಗಂಟೆ"
+
+
+def strings(lang: str) -> dict:
+    """Everything the frontend needs for one language."""
+    lang = norm_lang(lang)
+    return {
+        "lang": lang,
+        "ui": {k: _pick(UI, k, lang) for k in UI},
+        "phrases": {k: _pick(PHRASES, k, lang) for k in PHRASES},
+        "examples": EXAMPLES[lang],
+        "food": {k: _pick(FOOD, k, lang) for k in FOOD},
+    }

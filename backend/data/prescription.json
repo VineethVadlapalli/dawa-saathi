@@ -1,0 +1,99 @@
+{
+  "patient": {
+    "name": {"en": "Amma", "te": "అమ్మ", "hi": "अम्मा", "kn": "ಅಮ್ಮ"},
+    "age": 68,
+    "city": "Tirupati"
+  },
+  "confirmed_by": "Pharmacist (sample data)",
+  "note": "Sample prescription for the prototype. course_start_offset_days is relative to the app's first run so the demo always has a course in progress.",
+  "medicines": [
+    {
+      "id": "amlodipine",
+      "name": "Amlodipine",
+      "strength": "5 mg",
+      "form": "tablet",
+      "pill": {"shape": "round", "size": "small", "colors": ["#ffffff"]},
+      "look": {
+        "en": "small white round tablet",
+        "te": "చిన్న తెల్లటి గుండ్రని మాత్ర",
+        "hi": "छोटी सफ़ेद गोल गोली",
+        "kn": "ಸಣ್ಣ ಬಿಳಿ ದುಂಡಗಿನ ಮಾತ್ರೆ"
+      },
+      "label": {
+        "en": "small white round BP tablet",
+        "te": "చిన్న తెల్లటి గుండ్రని బీపీ మాత్ర",
+        "hi": "छोटी सफ़ेद गोल बीपी की गोली",
+        "kn": "ಸಣ್ಣ ಬಿಳಿ ದುಂಡಗಿನ ಬಿಪಿ ಮಾತ್ರೆ"
+      },
+      "purpose": {
+        "en": "blood pressure (BP)",
+        "te": "బీపీ, అంటే రక్తపోటు",
+        "hi": "बीपी, यानी ब्लड प्रेशर",
+        "kn": "ಬಿಪಿ, ಅಂದರೆ ರಕ್ತದೊತ್ತಡ"
+      },
+      "times": ["20:00"],
+      "dose_per_time": 1,
+      "food": "after",
+      "duration_days": null
+    },
+    {
+      "id": "metformin",
+      "name": "Metformin",
+      "strength": "500 mg",
+      "form": "tablet",
+      "pill": {"shape": "oval", "size": "large", "colors": ["#ffffff"]},
+      "look": {
+        "en": "large white oval tablet",
+        "te": "పెద్ద తెల్లటి పొడుగు మాత్ర",
+        "hi": "बड़ी सफ़ेद अंडाकार गोली",
+        "kn": "ದೊಡ್ಡ ಬಿಳಿ ಉದ್ದನೆಯ ಮಾತ್ರೆ"
+      },
+      "label": {
+        "en": "white oval sugar tablet",
+        "te": "తెల్లటి పొడుగు షుగర్ మాత్ర",
+        "hi": "सफ़ेद अंडाकार शुगर की गोली",
+        "kn": "ಬಿಳಿ ಉದ್ದನೆಯ ಶುಗರ್ ಮಾತ್ರೆ"
+      },
+      "purpose": {
+        "en": "sugar (diabetes)",
+        "te": "షుగర్",
+        "hi": "शुगर",
+        "kn": "ಶುಗರ್"
+      },
+      "times": ["08:00", "20:00"],
+      "dose_per_time": 1,
+      "food": "after",
+      "duration_days": null
+    },
+    {
+      "id": "amoxicillin",
+      "name": "Amoxicillin",
+      "strength": "500 mg",
+      "form": "capsule",
+      "pill": {"shape": "capsule", "size": "large", "colors": ["#d62828", "#f6c90e"]},
+      "look": {
+        "en": "red-and-yellow capsule",
+        "te": "ఎరుపు పసుపు రంగు క్యాప్సూల్",
+        "hi": "लाल-पीला कैप्सूल",
+        "kn": "ಕೆಂಪು-ಹಳದಿ ಕ್ಯಾಪ್ಸೂಲ್"
+      },
+      "label": {
+        "en": "red-and-yellow infection capsule",
+        "te": "ఎరుపు పసుపు ఇన్ఫెక్షన్ క్యాప్సూల్",
+        "hi": "लाल-पीला इन्फेक्शन का कैप्सूल",
+        "kn": "ಕೆಂಪು-ಹಳದಿ ಇನ್ಫೆಕ್ಷನ್ ಕ್ಯಾಪ್ಸೂಲ್"
+      },
+      "purpose": {
+        "en": "the infection",
+        "te": "ఇన్ఫెక్షన్",
+        "hi": "इन्फेक्शन",
+        "kn": "ಇನ್ಫೆಕ್ಷನ್"
+      },
+      "times": ["08:00", "14:00", "20:00"],
+      "dose_per_time": 1,
+      "food": "any",
+      "duration_days": 5,
+      "course_start_offset_days": -3
+    }
+  ]
+}

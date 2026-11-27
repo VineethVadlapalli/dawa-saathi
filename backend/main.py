@@ -1,23 +1,235 @@
-"""Dawa Saathi — FastAPI app: JSON API under /api, static frontend at /."""
-import os
-from pathlib import Path
+"""Dawa Saathi — FastAPI app: JSON API under /api, static frontend at /.
 
-from fastapi import FastAPI
+Works with no secrets: without SARVAM_API_KEY the voice endpoints answer 503
+{"error": "key_not_set"} and the browser falls back to the Web Speech API.
+"""
+import os
+from datetime import date
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, File, Form, Query, UploadFile
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import i18n, intents, schedule
+from .store import Store, today
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 
 app = FastAPI(title="Dawa Saathi", docs_url="/api/docs", openapi_url="/api/openapi.json")
+store = Store()
 
 
 def sarvam_enabled() -> bool:
     return bool(os.environ.get("SARVAM_API_KEY", "").strip())
 
 
+def key_not_set() -> JSONResponse:
+    return JSONResponse({"error": "key_not_set", "message": "Sarvam key not set: using browser voice"},
+                        status_code=503)
+
+
+# ---------------------------------------------------------------- models
+
+class UnderstandIn(BaseModel):
+    text: str = ""
+    lang: str = "te"
+    context: dict = Field(default_factory=dict)  # {expect: yes_no|navigation|question|choose_medicine, candidates: [...]}
+
+
+class AnswerIn(BaseModel):
+    intent: str
+    lang: str = "te"
+    medicine_id: str | None = None
+    candidates: list[str] | None = None
+    slot: str | None = None
+    time: str | None = None
+
+
+class DoseLogIn(BaseModel):
+    medicine_ids: list[str]
+    status: Literal["taken", "missed"]
+    time: str  # "20:00"
+
+
+class TtsIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2500)
+    lang: str = "te"
+
+
+# ---------------------------------------------------------------- basics
+
 @app.get("/api/health")
 def health():
     return {"ok": True, "sarvam": sarvam_enabled()}
+
+
+@app.get("/api/config")
+def config():
+    return {
+        "sarvam_enabled": sarvam_enabled(),
+        "languages": [{"id": k, **v} for k, v in i18n.LANGS.items()],
+        "default_lang": i18n.DEFAULT_LANG,
+        "slots": schedule.all_slots(),
+        "patient": schedule.load()["patient"],
+    }
+
+
+@app.get("/api/strings")
+def strings(lang: str = "te"):
+    lang = i18n.norm_lang(lang)
+    data = i18n.strings(lang)
+    data["phrases"]["welcome"] = data["phrases"]["welcome"].format(patient=schedule.patient_name(lang))
+    data["slot_labels"] = {s: i18n.time_phrase(s, lang, "is") for s in schedule.all_slots()}
+    return data
+
+
+# ---------------------------------------------------------------- prescription & schedule
+
+@app.get("/api/prescription")
+def prescription(lang: str = "te"):
+    lang = i18n.norm_lang(lang)
+    day = today()
+    meds = [schedule.med_view(m, lang, day, store.first_run) for m in schedule.medicines()]
+    return {
+        "lang": lang,
+        "confirmed_by": schedule.load()["confirmed_by"],
+        "medicines": [m for m in meds if m["active"]],
+        "listen_intro": i18n.t("listen_intro", lang, n=sum(m["active"] for m in meds)),
+        "listen_done": i18n.t("listen_done", lang),
+    }
+
+
+@app.get("/api/schedule/now")
+def schedule_now(time: str = Query("20:00", pattern=r"^\d{1,2}:\d{2}$"), lang: str = "te"):
+    lang = i18n.norm_lang(lang)
+    slot = schedule.slot_for(time)
+    if not slot:
+        return {"time": time, "slot": None, "doses": [],
+                "text": i18n.t("ans_none_at_time", lang, time=i18n.time_phrase(time, lang))}
+    out = schedule.reminder(slot, lang, today(), store.first_run)
+    out["time"] = time
+    out["statuses"] = {d["id"]: store.status_of(today(), slot, d["id"]) for d in out["doses"]}
+    rel = out["food"] or "after"
+    out["followups"] = {
+        "confirm_taken": i18n.t("confirm_taken", lang),
+        "confirm_missed": i18n.t("confirm_missed", lang),
+        "reask": i18n.t("reask", lang),
+        "logged_taken": i18n.t("logged_taken", lang),
+        "logged_missed": i18n.t("logged_missed", lang, food=i18n.food(rel, lang)),
+    }
+    return out
+
+
+# ---------------------------------------------------------------- understanding & answers
+
+@app.post("/api/understand")
+def understand(body: UnderstandIn):
+    lang = i18n.norm_lang(body.lang)
+    expect = body.context.get("expect", "question")
+    candidates = body.context.get("candidates") or None
+    result = intents.keyword_understand(body.text, expect, candidates)
+    if result["intent"] not in ("unclear", "empty") and result["confidence"] < intents.MIN_CONFIDENCE:
+        result["intent"] = "unclear"
+    result["lang"] = lang
+    return result
+
+
+def week_summary(lang: str) -> dict:
+    days = store.week()
+    past = [d for d in days if not d["is_today"]] + [d for d in days if d["is_today"] and (d["taken"] or d["missed"])]
+    taken = sum(d["taken"] for d in past)
+    missed = sum(d["missed"] for d in past)
+    total = taken + missed
+    text = i18n.t("week_summary", lang, taken=taken, total=total) + " " + (
+        i18n.t("week_missed", lang, missed=missed) if missed else i18n.t("week_perfect", lang))
+    return {"days": days, "taken": taken, "missed": missed, "total": total, "text": text}
+
+
+@app.post("/api/answer")
+def answer(body: AnswerIn):
+    lang = i18n.norm_lang(body.lang)
+    if body.intent == "week_summary":
+        return {"text": week_summary(lang)["text"], "intent": body.intent}
+    slot = body.slot or schedule.slot_for(body.time)
+    out = schedule.answer(body.intent, lang, today(), store.first_run, body.medicine_id, body.candidates, slot)
+    out["intent"] = body.intent
+    if out.get("clarify"):
+        out["options"] = [schedule.med_view(schedule.med_by_id(m), lang, today(), store.first_run)
+                          for m in out["clarify"]]
+    return out
+
+
+# ---------------------------------------------------------------- dose log, week, alerts
+
+def alert_text(a: dict, lang: str) -> str:
+    patient = schedule.patient_name(lang)
+    if a["kind"] == "repeat_miss":
+        med = schedule.med_by_id(a["medicine_id"])
+        return i18n.t("alert_repeat_miss", lang, patient=patient, med=med["label"][lang] if med else a["medicine_id"],
+                      time=i18n.time_phrase(a["slot"], lang, "is"))
+    return i18n.t("alert_many_missed", lang, patient=patient, count=a.get("count", 3))
+
+
+@app.post("/api/dose-log")
+def dose_log(body: DoseLogIn, lang: str = "te"):
+    slot = schedule.slot_for(body.time)
+    if not slot:
+        return JSONResponse({"error": "no_dose_at_time"}, status_code=400)
+    valid = {m["id"] for m in schedule.medicines()}
+    ids = [m for m in body.medicine_ids if m in valid]
+    new_alerts = store.log_doses(today(), slot, ids, body.status)
+    return {"ok": True, "slot": slot, "logged": ids, "status": body.status,
+            "alerts": [{**a, "text": alert_text(a, i18n.norm_lang(lang))} for a in new_alerts]}
+
+
+@app.get("/api/week")
+def week(lang: str = "te"):
+    return week_summary(i18n.norm_lang(lang))
+
+
+@app.get("/api/alerts")
+def alerts(lang: str = "en"):
+    lang = i18n.norm_lang(lang)
+    return {"alerts": [{**a, "text": alert_text(a, lang)} for a in store.alerts()]}
+
+
+@app.get("/api/family")
+def family(lang: str = "en"):
+    """Caregiver view: today's doses + alerts."""
+    lang = i18n.norm_lang(lang)
+    doses = []
+    for d in store.day_doses():
+        med = schedule.med_by_id(d["medicine_id"])
+        doses.append({**d, "label": med["label"][lang], "name": med["name"], "pill": med["pill"],
+                      "time_label": i18n.time_phrase(d["slot"], lang, "is")})
+    return {"patient": schedule.patient_name(lang), "today": today().isoformat(), "doses": doses,
+            "alerts": alerts(lang)["alerts"], "week": week_summary(lang)}
+
+
+@app.post("/api/demo/reset")
+def demo_reset():
+    store.reset()
+    return {"ok": True, "first_run": store.first_run.isoformat()}
+
+
+# ---------------------------------------------------------------- voice (Sarvam) — Phase 4
+
+@app.post("/api/tts")
+def tts(body: TtsIn):
+    if not sarvam_enabled():
+        return key_not_set()
+    return JSONResponse({"error": "sarvam_unavailable"}, status_code=503)
+
+
+@app.post("/api/stt")
+async def stt(audio: UploadFile = File(...), lang: str = Form("te")):
+    if not sarvam_enabled():
+        return key_not_set()
+    return JSONResponse({"error": "sarvam_unavailable"}, status_code=503)
 
 
 # Static frontend last, so /api routes win.
