@@ -96,7 +96,8 @@ class TtsIn(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "sarvam": sarvam_enabled(), "sarvam_status": sarvam_status()}
+    return {"ok": True, "sarvam": sarvam_enabled(), "sarvam_status": sarvam_status(),
+            "version": os.environ.get("RENDER_GIT_COMMIT", "local")[:7]}
 
 
 @app.get("/api/config")
