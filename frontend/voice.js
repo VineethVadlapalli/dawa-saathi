@@ -129,11 +129,11 @@ const Voice = (() => {
     }
   }
 
-  function b64ToUrl(b64) {
+  function b64ToUrl(b64, format = 'wav') {
     const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    return URL.createObjectURL(new Blob([bytes], { type: format === 'mp3' ? 'audio/mpeg' : 'audio/' + format }));
   }
 
   async function sarvamAudio(text, code) {
@@ -142,7 +142,7 @@ const Voice = (() => {
     const p = fetchJSON('/api/tts', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, lang: langId(code) }),
-    }).then(d => b64ToUrl(d.audio_base64));
+    }).then(d => b64ToUrl(d.audio_base64, d.format));
     audioCache.set(k, p);
     p.catch(() => audioCache.delete(k));
     return p;

@@ -22,6 +22,7 @@ STT_MODEL = os.environ.get("SARVAM_STT_MODEL", "saaras:v4")
 CHAT_MODEL = os.environ.get("SARVAM_CHAT_MODEL", "sarvam-105b-conversations")
 TTS_PACE = float(os.environ.get("SARVAM_TTS_PACE", "0.9"))
 SAMPLE_RATE = 24000
+TTS_CODEC = os.environ.get("SARVAM_TTS_CODEC", "mp3")  # mp3 is ~10x smaller than wav: faster on mobile data
 
 # Native-language voices (bulbul:v4-flash), picked by listening tests on 2026-11-27.
 # Telugu: kavitha_te_narration (woman, calm) — alternative tarun_te_narration (man): set SARVAM_VOICE_TE.
@@ -33,6 +34,8 @@ VOICES = {
 }
 LANG_CODES = {"te": "te-IN", "hi": "hi-IN", "en": "en-IN", "kn": "kn-IN"}
 
+# Pre-recorded fixed phrases shipped in the repo (scripts/prebuild_tts.py), so free-tier restarts don't re-spend credits.
+PREBUILT_DIR = Path(__file__).resolve().parent / "tts_prebuilt"
 CACHE_DIR = Path(os.environ.get("TTS_CACHE_DIR", "/data/tts_cache" if Path("/data").exists() else
                                 Path(__file__).resolve().parent.parent / "data_store" / "tts_cache"))
 
@@ -114,13 +117,13 @@ stats = {"tts_calls": 0, "tts_cache_hits": 0, "stt_calls": 0, "chat_calls": 0}
 
 
 def _tts_key(text: str, lang: str, voice: str) -> str:
-    raw = f"{TTS_MODEL}|{voice}|{TTS_PACE}|{lang}|{text}"
+    raw = f"{TTS_MODEL}|{voice}|{TTS_PACE}|{TTS_CODEC}|{lang}|{text}"
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
 
 def is_cached(text: str, lang: str, voice: str | None = None) -> bool:
     key = _tts_key(text, lang, voice or VOICES.get(lang, VOICES["en"]))
-    return key in _tts_mem or (CACHE_DIR / f"{key}.b64").exists()
+    return key in _tts_mem or any((d / f"{key}.b64").exists() for d in (PREBUILT_DIR, CACHE_DIR))
 
 
 def tts(text: str, lang: str, voice: str | None = None) -> tuple[str, bool]:
@@ -129,16 +132,19 @@ def tts(text: str, lang: str, voice: str | None = None) -> tuple[str, bool]:
     key = _tts_key(text, lang, voice)
     hit = _tts_mem.get_(key)
     if hit is None:
-        f = CACHE_DIR / f"{key}.b64"
-        if f.exists():
-            hit = f.read_text()
-            _tts_mem.put(key, hit)
+        for d in (PREBUILT_DIR, CACHE_DIR):
+            f = d / f"{key}.b64"
+            if f.exists():
+                hit = f.read_text()
+                _tts_mem.put(key, hit)
+                break
     if hit is not None:
         stats["tts_cache_hits"] += 1
         return hit, True
     data = _request("POST", "/text-to-speech", json={
         "text": text, "language_code": LANG_CODES.get(lang, "en-IN"), "model": TTS_MODEL,
         "speaker": voice, "pace": TTS_PACE, "speech_sample_rate": SAMPLE_RATE,
+        "output_audio_codec": TTS_CODEC,
     })
     audio = "".join(data.get("audios") or [])
     if not audio:

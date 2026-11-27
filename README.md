@@ -119,7 +119,8 @@ The Sarvam key lives **only on the server**. The browser never sees it.
 - Yes/no in four languages with fuzzy variants (*avunu/avnu/haa/sare · ledu/kaadu · haan/ji/ho gaya · nahi/na · haudu/illa · yes/done/not yet*). **The last answer wins**, so *"haan… nahi nahi, abhi nahi li"* is a no.
 - Code-switching: English medical words (BP, sugar, tablet, capsule, night, food) are in every language's word list. Indic scripts are matched as substrings, so *రాత్రికి* matches *రాత్రి*.
 - Every Sarvam call has a 10 s timeout and one retry, then falls back to the browser voice for that turn. No credits or a bad key are detected, and the app re-checks after 5 minutes.
-- Rate limits on `/api/tts`, `/api/stt`, `/api/understand`: **30 requests/min per IP** and a **daily cap on Sarvam calls**. Repeated phrases are served from cache and cost nothing.
+- Rate limits on `/api/tts`, `/api/stt`, `/api/understand`: **30 requests/min per IP** and a **daily cap of 200 Sarvam calls**. Over the limit, the app falls back to the browser voice with a friendly message.
+- **173 fixed phrases are pre-recorded** in all 4 languages (`backend/tts_prebuilt/`, made with `backend/prebuild_tts.py`, compressed to 40 kbps MP3), so repeated demos and free-tier restarts don't spend credits. New sentences are cached in memory and on disk.
 
 ## Repo map
 

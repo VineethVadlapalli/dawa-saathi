@@ -281,7 +281,7 @@ def tts(body: TtsIn, request: Request):
     except sarvam.SarvamError as e:
         return sarvam_error(e)
     SARVAM_STATE["status"] = "ok"
-    return {"audio_base64": audio, "format": "wav", "cached": cached}
+    return {"audio_base64": audio, "format": sarvam.TTS_CODEC, "cached": cached}
 
 
 @app.post("/api/stt")
