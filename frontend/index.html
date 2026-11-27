@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dawa Saathi</title>
+</head>
+<body>
+  <h1>Dawa Saathi</h1>
+  <p id="status">Checking…</p>
+  <script>
+    fetch('/api/health').then(r => r.json()).then(h => {
+      document.getElementById('status').textContent =
+        h.sarvam ? 'Sarvam voice ready' : 'Sarvam key not set: using browser voice (limited languages)';
+    });
+  </script>
+</body>
+</html>

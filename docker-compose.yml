@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      # Read from .env if it exists; empty (browser-voice mode) if not.
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+    volumes:
+      - dawa-data:/data
+    restart: unless-stopped
+
+volumes:
+  dawa-data:
