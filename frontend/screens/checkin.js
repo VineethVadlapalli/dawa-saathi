@@ -29,10 +29,10 @@ App.register('checkin', {
         flow.innerHTML = `<div class="result ok">🙂 ${esc(t('no_doses'))}</div>`;
         return App.speak(data.text);
       }
-      const statusIcon = s => (s === 'taken' ? '✅' : s === 'missed' ? '⚠️' : '');
+      const statusIcon = s => (s === 'taken' ? '✅' : s === 'missed' ? '⏳' : '');
       flow.innerHTML = `
         <div class="dose-list">${data.doses.map(d => `
-          <div class="dose"><div class="pill-box">${App.pill(d.pill)}</div>
+          <div class="dose"><div class="pill-box sm">${App.pill(d.pill)}</div>
           <div>${esc(d.label)}</div><span class="st" data-st="${d.id}">${statusIcon(data.statuses[d.id])}</span></div>`).join('')}
         </div>
         <div id="answer"></div>
@@ -40,7 +40,7 @@ App.register('checkin', {
       const el = flow.querySelector('#answer');
       const yesNo = [
         { intent: 'yes', label: t('yes'), icon: '✓', cls: 'yes' },
-        { intent: 'no', label: t('no'), icon: '✗', cls: 'no' },
+        { intent: 'no', label: t('no'), icon: '✕', cls: 'no' },
       ];
 
       // 1) ask
@@ -64,6 +64,7 @@ App.register('checkin', {
 
       // 3) log
       el.innerHTML = '';
+      el.className = '';
       const log = await App.api(`/api/dose-log?lang=${App.state.lang}`, {
         method: 'POST', body: { medicine_ids: data.doses.map(d => d.id), status, time: slot },
       });
@@ -71,11 +72,12 @@ App.register('checkin', {
       flow.querySelectorAll('[data-st]').forEach(x => { x.textContent = statusIcon(status); });
       const res = flow.querySelector('#result');
       if (status === 'taken') {
-        res.innerHTML = `<div class="result ok">✅ ${esc(data.followups.logged_taken)}</div>`;
+        res.innerHTML = `<div class="result ok"><span class="big">✅</span> ${esc(data.followups.logged_taken)}</div>`;
+        App.ting();
         await App.speak(data.followups.logged_taken);
       } else {
         res.innerHTML = `
-          <div class="result bad">⏳ ${esc(data.followups.logged_missed)}</div>
+          <div class="result bad"><span class="big">⏳</span> ${esc(data.followups.logged_missed)}</div>
           ${log.alerts.length ? `<p class="note">👪 ${esc(t('family_notified'))}</p>` : ''}
           <div style="height:12px"></div>
           ${App.btn({ label: t('ask_again_now'), icon: '🔁', cls: 'teal', attrs: 'id="again"' })}`;

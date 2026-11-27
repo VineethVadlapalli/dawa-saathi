@@ -45,7 +45,7 @@ const Voice = (() => {
       if (!v) return resolve({ spoken: false, reason: 'no_voice' });
       synth.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.voice = v; u.lang = v.lang; u.rate = 0.92; u.pitch = 1;
+      u.voice = v; u.lang = v.lang; u.rate = 0.88; u.pitch = 1;
       let done = false;
       const finish = r => { if (done) return; done = true; clearTimeout(guard); setState('idle'); resolve(r); };
       const guard = setTimeout(() => finish({ spoken: true }), 4000 + text.length * 110);  // Chrome may skip onend

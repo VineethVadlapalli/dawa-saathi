@@ -7,8 +7,8 @@ App.register('ask', {
     root.innerHTML = `
       <h1>🎤 <span>${esc(t('nav_ask'))}</span></h1>
       <div class="mic-wrap">
-        <button class="mic-btn" id="mic" aria-label="${esc(t('hold_to_talk'))}">🎤</button>
-        <div class="mic-label" id="micLabel">${esc(t('hold_to_talk'))}</div>
+        <button class="mic-btn" id="mic" aria-label="${esc(t('tap_or_hold'))}">🎤</button>
+        <div class="mic-label" id="micLabel">${esc(t('tap_or_hold'))}</div>
       </div>
       <div id="answer"></div>
       <div id="clarify"></div>
@@ -41,7 +41,7 @@ App.register('ask', {
           intent: u.intent, lang: App.state.lang, medicine_id: u.medicine_id, candidates: u.candidates, slot: u.slot } });
         if (a.clarify) {
           show(a.text);
-          const choices = a.options.map(m => ({ intent: 'med:' + m.id, label: m.look, icon: App.pill(m.pill) }));
+          const choices = a.options.map(m => ({ intent: 'med:' + m.id, label: m.look, icon: App.pill(m.pill), cls: 'small' }));
           const c = await App.converse({
             prompt: a.text, expect: 'choose_medicine', context: { candidates: a.clarify }, el: clarifyEl, choices,
             map: r => (r.medicine_id ? 'med:' + r.medicine_id : r.intent),
@@ -60,40 +60,37 @@ App.register('ask', {
     }
     function show(text) { answerEl.innerHTML = `<div class="answer-card">💬 ${esc(text)}</div>`; }
 
-    // hold-to-talk, with tap-to-toggle for shaky hands
-    let ctl = null, downAt = 0, toggled = false, autoStop;
-    const startRec = () => {
-      Voice.stop();
-      ctl = Voice.hold(App.langCode());
-      mic.classList.add('on');
-      root.querySelector('#micLabel').textContent = t('listening');
-    };
-    const stopRec = async () => {
-      if (!ctl) return;
-      clearTimeout(autoStop);
-      const c = ctl; ctl = null; toggled = false;
-      mic.classList.remove('on');
-      root.querySelector('#micLabel').textContent = t('hold_to_talk');
-      const text = await c.stop();
-      if (App.alive(epoch)) handle(text);
-    };
+    // Tap = speak one sentence (silence ends the turn). Press and hold = talk until you let go.
+    let ctl = null, downAt = 0, holdTimer = null, listening = false, cancelled = false;
+    const label = root.querySelector('#micLabel');
+    const setOn = on => { mic.classList.toggle('on', on); label.textContent = on ? t('listening') : t('tap_or_hold'); };
     mic.addEventListener('pointerdown', e => {
       e.preventDefault();
       if (!Voice.canListen()) { App.toast(t('no_mic')); return; }
-      if (toggled) { stopRec(); return; }
+      if (listening) { cancelled = true; Voice.stop(); return; }   // second tap cancels
       downAt = Date.now();
-      startRec();
+      holdTimer = setTimeout(() => {                      // held > 0.4 s -> hold-to-talk
+        Voice.stop();
+        ctl = Voice.hold(App.langCode());
+        setOn(true);
+      }, 400);
     });
-    mic.addEventListener('pointerup', () => {
-      if (!ctl) return;
-      if (Date.now() - downAt < 350) {          // quick tap -> toggle mode
-        toggled = true;
-        autoStop = setTimeout(stopRec, 10000);
+    mic.addEventListener('pointerup', async () => {
+      clearTimeout(holdTimer);
+      if (ctl) {                                          // end of a hold
+        const c = ctl; ctl = null; setOn(false);
+        const text = await c.stop();
+        if (App.alive(epoch)) handle(text);
         return;
       }
-      stopRec();
+      if (listening || Date.now() - downAt > 400) return;
+      listening = true; cancelled = false; setOn(true);   // quick tap -> one listening turn
+      Voice.stop();
+      const text = await Voice.listen(App.langCode());
+      listening = false; setOn(false);
+      if (App.alive(epoch) && !cancelled) handle(text);
     });
-    mic.addEventListener('pointerleave', () => { if (ctl && !toggled) stopRec(); });
+    mic.addEventListener('pointerleave', () => { clearTimeout(holdTimer); if (ctl) mic.dispatchEvent(new Event('pointerup')); });
     mic.addEventListener('contextmenu', e => e.preventDefault());
 
     root.querySelectorAll('[data-ex]').forEach(b => b.addEventListener('click', () => handle(b.dataset.ex)));

@@ -49,18 +49,34 @@ const App = (() => {
     clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), ms);
   }
 
-  let captionTimer;
-  function setCaption(text, holdMs = 0) {
-    clearTimeout(captionTimer);
-    $('#caption').textContent = text || '';
-    if (text && holdMs) captionTimer = setTimeout(() => { $('#caption').textContent = ''; }, holdMs);
-  }
+  function setCaption(text) { $('#caption').textContent = text || ''; }
   function setHeard(text) {
     const el = $('#heard');
     if (!text) { el.hidden = true; return; }
     el.hidden = false;
-    el.innerHTML = `🗣️ <b>${esc(t('you_said'))}:</b> “${esc(text)}”`;
+    el.innerHTML = `🗣️ ${esc(t('you_said'))}: “${esc(text)}”`;
   }
+
+  // ------------------------------------------------------------ earcons (Web Audio, no files)
+  let actx = null;
+  function tone(freqs, dur = 0.12, gain = 0.07, type = 'sine') {
+    try {
+      actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+      let t0 = actx.currentTime;
+      freqs.forEach(f => {
+        const o = actx.createOscillator(), g = actx.createGain();
+        o.type = type; o.frequency.value = f;
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(gain, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g).connect(actx.destination);
+        o.start(t0); o.stop(t0 + dur + 0.02);
+        t0 += dur * 0.8;
+      });
+    } catch (e) { /* sound is a bonus */ }
+  }
+  const chime = () => { tone([660, 880], 0.14); try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} };
+  const ting = () => tone([1320, 1760], 0.35, 0.05, 'triangle');
 
   // ------------------------------------------------------------ visuals shared by screens
   function pill(p) {
@@ -93,7 +109,6 @@ const App = (() => {
       }
       await new Promise(r2 => setTimeout(r2, Math.min(2500, 600 + text.length * 25)));  // time to read the caption
     }
-    if ($('#caption').textContent === text) setCaption(text, r.spoken ? 4000 : 9000);  // then get out of the way
     return r;
   }
 
@@ -172,11 +187,12 @@ const App = (() => {
   function renderChrome() {
     const L = state.config.languages.find(l => l.id === state.lang);
     $('#langChip span').textContent = L ? L.name : '';
-    $('#familyLabel').textContent = t('family');
+    $('#langChip').hidden = !L;
+    $('#familyLabel').textContent = state.S ? t('family') : 'Family';
     document.querySelectorAll('[data-t]').forEach(el => { el.textContent = t(el.dataset.t); });
     const chip = $('#voiceChip');
     const sarvam = Voice.mode === 'sarvam';
-    chip.textContent = sarvam ? '🔊 Sarvam voice' : '🔈 Browser voice';
+    chip.textContent = sarvam ? '● Sarvam voice' : '● Browser voice';
     chip.classList.toggle('sarvam', sarvam);
     const banner = $('#banner');
     const why = state.config.sarvam_enabled ? Voice.downReason : 'key_not_set';
@@ -186,8 +202,8 @@ const App = (() => {
       invalid_key: 'Sarvam key not accepted: using browser voice (limited languages)',
       daily_cap: 'Daily voice limit reached: using browser voice (limited languages)',
     };
-    banner.hidden = !why;
-    banner.textContent = why ? '⚠️ ' + (BANNERS[why] || BANNERS.key_not_set) : '';
+    banner.hidden = !why || state.screen === 'start';
+    banner.textContent = why ? 'ℹ️ ' + (BANNERS[why] || BANNERS.key_not_set) : '';
   }
 
   // ------------------------------------------------------------ routing
@@ -205,9 +221,10 @@ const App = (() => {
     Voice.stop();
     setCaption(''); setHeard('');
     const chrome = !NO_NAV.has(name);
-    $('#topbar').hidden = !chrome;
+    $('#topbar').hidden = name === 'start';
+    $('#dock').hidden = name === 'start';
     $('#tabs').hidden = !chrome || screens[name].hideNav;
-    $('#talkbar').hidden = !chrome;
+    $('#banner').hidden = name === 'start' || !$('#banner').textContent;
     document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.screen === name));
     const root = $('#root');
     root.innerHTML = '<div class="loading"><span class="spinner"></span></div>';
@@ -228,17 +245,19 @@ const App = (() => {
       return;
     }
     Voice.configure({ sarvam: state.config.sarvam_enabled, status: state.config.sarvam_status });
+    let prev = 'idle';
     Voice.onState(s => {
-      const el = $('#micState');
-      el.hidden = !['listening', 'hearing', 'thinking'].includes(s);
-      el.dataset.state = s;
-      el.textContent = s === 'thinking' ? '⏳ ' + t('thinking') : '🎤 ' + t('listening');
+      document.body.dataset.voice = s;
+      $('#turnText').textContent = s === 'hearing' ? t('hearing') : t('your_turn');
+      if (s === 'listening' && prev !== 'listening' && prev !== 'hearing') chime();  // "your turn"
+      prev = s;
     });
     Voice.onNotice((kind, code) => {
       if (kind === 'mic_denied') toast('🎤 Microphone blocked: please tap the buttons', 5000);
       else if (kind === 'down') { toast('Sarvam unavailable, using browser voice', 4000); if (state.lang) renderChrome(); }
       else toast('Sarvam unavailable, using browser voice', 3000);
     });
+    renderChrome();
     const saved = store('dawa.lang');
     if (saved && state.config.languages.some(l => l.id === saved)) await setLang(saved);
     await Promise.all(state.config.languages.map(l => loadStrings(l.id).catch(() => null)));
@@ -252,7 +271,7 @@ const App = (() => {
 
   return {
     state, screens, api, t, phrase, esc, toast, speak, understand, converse, listenAndUnderstand,
-    setLang, langCode, go, render, boot, pill, slotIcon, foodTag, btn, setCaption, setHeard, alive,
+    setLang, langCode, go, render, boot, pill, slotIcon, foodTag, btn, setCaption, setHeard, alive, chime, ting,
     register(name, def) { screens[name] = def; },
   };
 })();

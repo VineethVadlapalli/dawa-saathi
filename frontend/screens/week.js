@@ -23,5 +23,6 @@ App.register('week', {
       <div style="height:16px"></div>
       ${App.btn({ label: t('hear_summary'), icon: '🔊', cls: 'primary', attrs: 'id="hear"' })}`;
     root.querySelector('#hear').addEventListener('click', () => App.speak(w.text));
+    App.speak(w.text);   // say it on open: she doesn't have to find the button
   },
 });
