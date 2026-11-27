@@ -170,7 +170,8 @@ def understand(body: UnderstandIn, request: Request):
                 "value": picked, "confidence": 0.9 if picked else 0.0, "source": "keywords", "text": body.text}
     result = intents.keyword_understand(body.text, expect, candidates)
     use_llm = (sarvam_status() == "ok" and body.text.strip()
-               and (expect == "question" or result["intent"] == "unclear"))
+               and (expect == "question" or result["intent"] == "unclear")
+               and result["intent"] != "out_of_scope")  # safety answer is fixed: don't spend a call
     if use_llm:
         if limited(request) is None and limits.take_daily():
             try:

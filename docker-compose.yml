@@ -6,6 +6,8 @@ services:
     environment:
       # Read from .env if it exists; empty (browser-voice mode) if not.
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_VOICE_TE: ${SARVAM_VOICE_TE:-kavitha_te_narration}
+      SARVAM_VOICE_HI: ${SARVAM_VOICE_HI:-roopa_hi_companion}
     volumes:
       - dawa-data:/data
     restart: unless-stopped

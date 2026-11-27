@@ -23,9 +23,10 @@ CHAT_MODEL = os.environ.get("SARVAM_CHAT_MODEL", "sarvam-105b-conversations")
 TTS_PACE = float(os.environ.get("SARVAM_TTS_PACE", "0.9"))
 SAMPLE_RATE = 24000
 
-# Native-language voices (bulbul:v4-flash). Overridable per language via env, e.g. SARVAM_VOICE_TE=pooja_te_conversation
+# Native-language voices (bulbul:v4-flash), picked by listening tests on 2026-11-27.
+# Telugu: kavitha_te_narration (woman, calm) — alternative tarun_te_narration (man): set SARVAM_VOICE_TE.
 VOICES = {
-    "te": os.environ.get("SARVAM_VOICE_TE", "kavitha_te_conversation"),
+    "te": os.environ.get("SARVAM_VOICE_TE", "kavitha_te_narration"),
     "hi": os.environ.get("SARVAM_VOICE_HI", "roopa_hi_companion"),
     "en": os.environ.get("SARVAM_VOICE_EN", "shalini_en_companion"),
     "kn": os.environ.get("SARVAM_VOICE_KN", "chaitra_kn_conversation"),
