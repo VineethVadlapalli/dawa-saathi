@@ -37,8 +37,9 @@ const App = (() => {
     return null;
   }
 
-  const t = key => (state.S && state.S.ui[key]) || key;
-  const phrase = key => (state.S && state.S.phrases[key]) || '';
+  // Before a language is chosen (language screen), fall back to English labels, never a raw key.
+  const t = key => (state.S && state.S.ui[key]) || (state.all.en && state.all.en.ui[key]) || key;
+  const phrase = key => (state.S && state.S.phrases[key]) || (state.all.en && state.all.en.phrases[key]) || '';
   const langCode = (lang = state.lang) => (state.config.languages.find(l => l.id === lang) || {}).code || 'en-IN';
   const alive = epoch => epoch === state.epoch;
 
