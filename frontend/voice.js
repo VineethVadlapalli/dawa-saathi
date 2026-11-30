@@ -8,10 +8,11 @@ const Voice = (() => {
   const SILENCE_MS = 6000;        // no speech within 6 s -> give up this turn
   const END_SILENCE_MS = 1300;    // after speech, this much quiet ends the turn
   const MAX_TURN_MS = 15000;
-  const SARVAM_TIMEOUT_MS = 12000;
+  const SARVAM_TIMEOUT_MS = 25000;   // server may wait 10 s on Sarvam + one retry: don't give up before it does
 
   let sarvamOn = false;           // set from /api/config
   let sarvamDown = null;          // reason Sarvam was switched off for this session
+  let sttDown = false;            // Sarvam listening failed this session -> listen with the browser instead
   let voices = [];
   let current = null;             // { cancel() } for what is speaking/listening now
   let onState = () => {};
@@ -120,7 +121,18 @@ const Voice = (() => {
   }
 
   /* Errors that won't fix themselves this session switch Sarvam off; others fall back for one turn. */
-  function sarvamFailed(err) {
+  function report(where, err) {
+    try {
+      const code = (err && (err.code || err.name)) || 'unknown';
+      const detail = (err && err.message) || '';
+      console.warn('[voice]', where, code, detail);
+      fetch('/api/client-log', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ where, code: String(code).slice(0, 60), detail: String(detail).slice(0, 200) }) }).catch(() => {});
+    } catch (e) { /* diagnostics only */ }
+  }
+
+  function sarvamFailed(err, where = 'voice') {
+    report(where, err);
     const code = err && err.code;
     if (['no_credits', 'invalid_key', 'daily_cap', 'key_not_set'].includes(code)) {
       if (!sarvamDown) { sarvamDown = code; onNotice('down', code); }
@@ -170,7 +182,7 @@ const Voice = (() => {
         const r = await playUrl(url);
         if (r.spoken || r.reason === 'cancelled') return r;
       } catch (e) {
-        sarvamFailed(e);
+        sarvamFailed(e, 'tts');
       }
     }
     return speakBrowser(text, code);
@@ -242,6 +254,7 @@ const Voice = (() => {
   }
 
   async function transcribe(blob, code, auto = false) {
+    if (blob.size < 1200) { setState('idle'); return { text: null, lang: null }; }
     const fd = new FormData();
     fd.append('audio', blob, blob.type.includes('mp4') ? 'speech.m4a' : 'speech.webm');
     fd.append('lang', auto ? 'auto' : langId(code));
@@ -252,7 +265,7 @@ const Voice = (() => {
   }
 
   async function listen(code, opts = {}) {
-    if (sarvamOn && !sarvamDown && window.MediaRecorder && navigator.mediaDevices) {
+    if (sarvamOn && !sarvamDown && !sttDown && window.MediaRecorder && navigator.mediaDevices) {
       try {
         const r = await record({ auto: true });
         current = { cancel: r.stop };
@@ -263,8 +276,13 @@ const Voice = (() => {
         return out.text;
       } catch (e) {
         setState('idle');
-        if (e && e.name === 'NotAllowedError') { onNotice('mic_denied'); return null; }
-        sarvamFailed(e);
+        if (e && e.name === 'NotAllowedError') { report('mic', e); onNotice('mic_denied'); return null; }
+        if (e && e.name === 'AbortError' && !current) return null;   // turn was cancelled (tap/screen change)
+        sarvamFailed(e, 'stt');
+        // She already spoke into a failed request: don't silently start a new browser turn.
+        // Switch listening to the browser for the rest of the session and let the screen ask again.
+        if (SR) sttDown = true;
+        return opts.withLang ? { text: null, lang: null } : null;
       }
     }
     const text = await listenBrowser(code, opts);
@@ -272,8 +290,8 @@ const Voice = (() => {
   }
 
   function hold(code) {
-    if (!(sarvamOn && !sarvamDown && window.MediaRecorder && navigator.mediaDevices)) return holdBrowser(code);
-    let recP = record({ auto: false }).catch(e => { sarvamFailed(e); return null; });
+    if (!(sarvamOn && !sarvamDown && !sttDown && window.MediaRecorder && navigator.mediaDevices)) return holdBrowser(code);
+    let recP = record({ auto: false }).catch(e => { sarvamFailed(e, 'record'); return null; });
     let cancelled = false;
     current = { cancel: () => { cancelled = true; recP.then(r => r && r.stop()); } };
     return {
@@ -283,7 +301,7 @@ const Voice = (() => {
         r.stop();
         const { blob } = await r.done;
         if (cancelled || blob.size < 1500) { setState('idle'); return null; }
-        try { return (await transcribe(blob, code)).text; } catch (e) { sarvamFailed(e); setState('idle'); return null; }
+        try { return (await transcribe(blob, code)).text; } catch (e) { sarvamFailed(e, 'stt_hold'); if (SR) sttDown = true; setState('idle'); return null; }
       },
       cancel() { cancelled = true; recP.then(r => r && r.stop()); },
     };

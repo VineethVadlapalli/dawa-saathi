@@ -28,6 +28,9 @@ def sarvam_enabled() -> bool:
     return bool(os.environ.get("SARVAM_API_KEY", "").strip())
 
 
+from collections import deque  # noqa: E402
+
+LAST_ERRORS: deque = deque(maxlen=25)  # recent Sarvam/browser voice failures, for debugging (no audio, no text)
 SARVAM_STATE = {"status": "ok", "since": 0.0}  # "no_credits" / "invalid_key" after such an error
 RECHECK_S = 300  # after 5 min, try Sarvam again (e.g. credits were added)
 
@@ -40,7 +43,14 @@ def sarvam_status() -> str:
     return SARVAM_STATE["status"]
 
 
-def sarvam_error(e: "sarvam.SarvamError") -> JSONResponse:
+def note_error(source: str, where: str, code: str, detail: str = "", **extra) -> None:
+    LAST_ERRORS.append({"at": time.strftime("%H:%M:%S"), "source": source, "where": where, "code": code,
+                        "detail": detail[:200], **extra})
+    print(f"[voice-error] {source} {where} {code} {detail[:200]} {extra}", flush=True)
+
+
+def sarvam_error(e: "sarvam.SarvamError", where: str = "", **extra) -> JSONResponse:
+    note_error("server", where, e.code, str(e), status=e.status, **extra)
     if e.code in ("no_credits", "invalid_key"):
         SARVAM_STATE.update(status=e.code, since=time.time())
     return JSONResponse({"error": e.code, "message": str(e)}, status_code=503 if e.status >= 500 else 502)
@@ -187,7 +197,7 @@ def understand(body: UnderstandIn, request: Request):
             try:
                 result = intents.merge_llm(result, intents.llm_understand(body.text, expect, candidates))
             except sarvam.SarvamError as e:
-                sarvam_error(e)
+                sarvam_error(e, "understand")
                 result["llm_error"] = e.code
         else:
             result["llm_error"] = "rate_limited"
@@ -301,7 +311,7 @@ def pharmacist_parse(body: ParseIn, request: Request):
     try:
         draft = pharmacy.parse_line(body.text)
     except sarvam.SarvamError as e:
-        return sarvam_error(e)
+        return sarvam_error(e, "pharmacist_parse")
     return {"draft": draft, "missing": pharmacy.missing(draft), "source": "sarvam"}
 
 
@@ -359,7 +369,7 @@ def tts(body: TtsIn, request: Request):
                 return daily_cap_reached()
         audio, cached = sarvam.tts(body.text, lang)
     except sarvam.SarvamError as e:
-        return sarvam_error(e)
+        return sarvam_error(e, "tts")
     SARVAM_STATE["status"] = "ok"
     return {"audio_base64": audio, "format": sarvam.TTS_CODEC, "cached": cached}
 
@@ -375,18 +385,35 @@ async def stt(request: Request, audio: UploadFile = File(...), lang: str = Form(
     data = await audio.read()
     if len(data) < 1200:  # ~nothing recorded
         return {"transcript": "", "language_code": None}
+    t0 = time.time()
     try:
         out = sarvam.stt(data, audio.filename or "speech.webm", audio.content_type, None if lang == "auto" else i18n.norm_lang(lang))
     except sarvam.SarvamError as e:
-        return sarvam_error(e)
+        return sarvam_error(e, "stt", bytes=len(data), type=audio.content_type, ms=int((time.time() - t0) * 1000))
+    out["ms"] = int((time.time() - t0) * 1000)
     if out.get("language_code"):
         out["lang"] = i18n.norm_lang(out["language_code"])
     return out
 
 
+class ClientLogIn(BaseModel):
+    where: str = Field(max_length=40)
+    code: str = Field(max_length=60)
+    detail: str = Field("", max_length=200)
+
+
+@app.post("/api/client-log")
+def client_log(body: ClientLogIn, request: Request):
+    """The browser reports voice failures it handled (timeouts, mic errors) so they can be diagnosed."""
+    if limits.check_ip("log:" + limits.client_ip(request)):
+        note_error("browser", body.where, body.code, body.detail,
+                   ua=(request.headers.get("user-agent") or "")[:80])
+    return {"ok": True}
+
+
 @app.get("/api/sarvam/stats")
 def sarvam_stats():
-    return {**sarvam.stats, **limits.daily_used(), "status": SARVAM_STATE["status"]}
+    return {**sarvam.stats, **limits.daily_used(), "status": SARVAM_STATE["status"], "last_errors": list(LAST_ERRORS)}
 
 
 # Static frontend last, so /api routes win.
