@@ -161,13 +161,26 @@ def tts(text: str, lang: str, voice: str | None = None) -> tuple[str, bool]:
 
 # ------------------------------------------------------------------ speech to text
 
+# Sarvam accepts only bare MIME types (checked 2026-11-30). Browsers send "audio/webm;codecs=opus" -> 400.
+STT_TYPES = {"audio/mpeg", "audio/mp3", "audio/mpeg3", "audio/x-mpeg-3", "audio/x-mp3", "audio/wav", "audio/x-wav",
+             "audio/wave", "audio/pcm_s16le", "audio/l16", "audio/raw", "application/octet-stream", "audio/aac",
+             "audio/x-aac", "audio/aiff", "audio/x-aiff", "audio/ogg", "audio/opus", "audio/flac", "audio/x-flac",
+             "audio/mp4", "audio/x-m4a", "audio/amr", "audio/x-ms-wma", "audio/webm", "video/webm"}
+
+
+def stt_content_type(content_type: str | None) -> str:
+    """'audio/webm;codecs=opus' -> 'audio/webm'; unknown types -> octet-stream (Sarvam auto-detects the codec)."""
+    base = (content_type or "").split(";")[0].strip().lower()
+    return base if base in STT_TYPES else "application/octet-stream"
+
+
 def stt(audio: bytes, filename: str, content_type: str, lang: str | None) -> dict:
     """lang None/'unknown' -> auto-detect (used on the language screen)."""
     stats["stt_calls"] += 1
     form = {"model": STT_MODEL, "mode": "transcribe",
             "language_code": LANG_CODES.get(lang or "", "unknown")}
     data = _request("POST", "/speech-to-text", data=form,
-                    files={"file": (filename, audio, content_type or "audio/webm")})
+                    files={"file": (filename, audio, stt_content_type(content_type))})
     return {"transcript": (data.get("transcript") or "").strip(), "language_code": data.get("language_code")}
 
 

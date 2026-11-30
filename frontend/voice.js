@@ -227,7 +227,8 @@ const Voice = (() => {
     const done = new Promise(resolve => {
       rec.onstop = () => {
         cancelAnimationFrame(raf); ctx.close().catch(() => {});
-        resolve({ blob: new Blob(chunks, { type: rec.mimeType || 'audio/webm' }), heard });
+        // bare type: Sarvam rejects "audio/webm;codecs=opus"
+        resolve({ blob: new Blob(chunks, { type: (rec.mimeType || 'audio/webm').split(';')[0] }), heard });
       };
     });
     const stop = () => { if (!stopped) { stopped = true; try { rec.stop(); } catch (e) { /* noop */ } } };

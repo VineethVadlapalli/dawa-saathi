@@ -59,3 +59,12 @@ def test_cached_audio_does_not_count_toward_rate_limit(monkeypatch):
     monkeypatch.setattr(limits, "PER_IP_PER_MIN", 2)
     codes = {client.post("/api/tts", json={"text": "x", "lang": "te"}).status_code for _ in range(5)}
     assert codes == {200}
+
+
+def test_stt_content_type_matches_what_sarvam_accepts():
+    from backend.sarvam_client import stt_content_type
+    assert stt_content_type("audio/webm;codecs=opus") == "audio/webm"      # Chrome desktop + Android
+    assert stt_content_type("audio/mp4") == "audio/mp4"                    # iPhone Safari
+    assert stt_content_type("audio/ogg; codecs=opus") == "audio/ogg"       # Firefox
+    assert stt_content_type("audio/x-matroska") == "application/octet-stream"
+    assert stt_content_type(None) == "application/octet-stream"
